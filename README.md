@@ -63,6 +63,8 @@ Needs Windows, Python 3.10+ and an NVIDIA GPU (CPU works but is very slow). Run 
 
 A simple 2-page guide with system requirements and batch time estimates for different GPUs is in [docs/Photo-Enhancer-Setup-Guide.pdf](docs/Photo-Enhancer-Setup-Guide.pdf).
 
+Or let Claude Code do it: give it [docs/CLAUDE-SETUP.md](docs/CLAUDE-SETUP.md) ("Read CLAUDE-SETUP.md and set up the Photo Enhancer"). Check an install any time with `.venv\Scripts\python selftest.py`.
+
 To force CPU mode (e.g. for testing), set `ENHANCER_DEVICE=cpu` before `run.bat`.
 
 ## Files
