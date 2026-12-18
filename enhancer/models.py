@@ -33,7 +33,9 @@ class Models:
     """Lazy loader for all models. Thread-safe; GPU work is serialized by `lock`."""
 
     def __init__(self):
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        want = os.environ.get("ENHANCER_DEVICE", "").strip().lower()  # "cpu" forces CPU mode
+        use_cuda = want != "cpu" and torch.cuda.is_available()
+        self.device = torch.device("cuda" if use_cuda else "cpu")
         self.half = self.device.type == "cuda"
         self.lock = threading.RLock()
         self._esrgan = None
@@ -79,8 +81,11 @@ class Models:
     def birefnet(self):
         if self._birefnet is None:
             from transformers import AutoModelForImageSegmentation
-            m = AutoModelForImageSegmentation.from_pretrained(BIREFNET_REPO, trust_remote_code=True)
-            m = m.eval().to(self.device)
+            # Newer transformers load this checkpoint in float16 by default.
+            # Half precision is only safe (and fast) on a GPU; on CPU it crashes.
+            m = AutoModelForImageSegmentation.from_pretrained(
+                BIREFNET_REPO, trust_remote_code=True, dtype=torch.float32)
+            m = m.float().eval().to(self.device)
             if self.half:
                 m = m.half()
             self._birefnet = m

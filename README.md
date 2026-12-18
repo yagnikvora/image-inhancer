@@ -61,6 +61,10 @@ The **Needs check** filter in the gallery shows photos where no face or person w
 
 Needs Windows, Python 3.10+ and an NVIDIA GPU (CPU works but is very slow). Run **`setup.bat`** once. It installs PyTorch (CUDA 12.6), the libraries, and downloads the models (~1.7 GB) into `models/`.
 
+A simple 2-page guide with system requirements and batch time estimates for different GPUs is in [docs/Photo-Enhancer-Setup-Guide.pdf](docs/Photo-Enhancer-Setup-Guide.pdf).
+
+To force CPU mode (e.g. for testing), set `ENHANCER_DEVICE=cpu` before `run.bat`.
+
 ## Files
 
 ```
