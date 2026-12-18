@@ -30,6 +30,7 @@ def main() -> int:
     ap.add_argument("--fidelity", type=float, default=0.7)
     ap.add_argument("--color", type=float, default=0.7)
     ap.add_argument("--studio", type=float, default=0.85, help="studio finish 0..1")
+    ap.add_argument("--skin", type=float, default=0.7, help="real skin texture 0..1 (0 = smooth)")
     ap.add_argument("--brightness", type=float, default=0.0, help="-0.5 .. 0.5")
     ap.add_argument("--contrast", type=float, default=0.0, help="-0.5 .. 0.5")
     ap.add_argument("--bg", default="#ffffff", help="background color, e.g. #ffffff")
@@ -41,7 +42,7 @@ def main() -> int:
 
     settings = Settings.from_dict(dict(
         output_long_side=a.size, framing=a.framing, face_model=a.face, face_fidelity=a.fidelity,
-        color_correction=a.color, studio_finish=a.studio, brightness=a.brightness, contrast=a.contrast,
+        color_correction=a.color, studio_finish=a.studio, skin_texture=a.skin, brightness=a.brightness, contrast=a.contrast,
         background_color=a.bg, remove_background=not a.keep_bg, remove_dust=not a.no_dust,
         output_format="png" if a.png else "jpg", skip_existing=not a.redo))
 

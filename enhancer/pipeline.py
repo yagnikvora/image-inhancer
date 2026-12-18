@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .color import auto_color, remove_dust, studio_finish, unsharp
+from .color import auto_color, real_skin, remove_dust, studio_finish, unsharp
 from .config import Settings, hex_to_rgb
 from .face import restore_faces
 from .framing import Crop, clean_person_mask, compute_crop, crop_pad, extend_cut_edges
@@ -101,6 +101,7 @@ def enhance(rgb: np.ndarray, s: Settings, models: Models) -> Result:
             restore_fn=lambda f: models.restore_face(f, s.face_model, s.face_fidelity),
             upscale_fn=models.upscale4x,
             strength=s.face_strength,
+            detail=0.8 * s.skin_texture,
         )
         t = tick("faces", t)
 
@@ -113,6 +114,9 @@ def enhance(rgb: np.ndarray, s: Settings, models: Models) -> Result:
         t = tick("finish", t)
 
     img = unsharp(img, s.sharpen)
+    if s.skin_texture > 0 and landmarks:
+        img = real_skin(img, alpha, landmarks, s.skin_texture)
+        t = tick("skin", t)
 
     # 7) Clean background.
     if s.remove_background:

@@ -145,7 +145,7 @@ def _smooth_curve(xs: list[float], ys: list[float], sigma: float = 2.5) -> tuple
 # blacks, clean highlights and vivid (but natural) clothing colors.
 STUDIO_SKIN_L = 77.0
 STUDIO_SKIN_CHROMA = 30.0
-STUDIO_SKIN_HUE = 48.0
+STUDIO_SKIN_HUE = 50.0
 
 
 def studio_finish(rgb: np.ndarray, person: np.ndarray | None, landmarks: list[np.ndarray] | None,
@@ -249,7 +249,102 @@ def studio_finish(rgb: np.ndarray, person: np.ndarray | None, landmarks: list[np
         face = cv2.GaussianBlur(face.astype(np.float32), (0, 0), max(3.0, w / 150.0))
         skin_l = float(np.median(L[skin]))
         lift = np.clip(skin_l - L, 0, None) * np.clip((L - 38.0) / 12.0, 0, 1) * skin_like
-        L += 0.4 * strength * lift * face
+        L += 0.3 * strength * lift * face
+
+    return _to_rgb(np.dstack([L, A, B]))
+
+
+def real_skin(rgb: np.ndarray, person: np.ndarray | None, landmarks: list[np.ndarray] | None,
+              amount: float) -> np.ndarray:
+    """Make restored skin look like real photographed skin instead of airbrushed.
+
+    * matte: tones down glossy highlights on skin
+    * even tone: pulls pink / lilac patches toward the person's own skin hue
+    * texture: fine pore-scale grain on skin only (scaled to the face size)
+    """
+    if amount <= 0 or not landmarks:
+        return rgb
+    h, w = rgb.shape[:2]
+    lab = _to_lab(rgb)
+    L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
+    fg = person > 0.5 if person is not None else np.ones((h, w), bool)
+    skin = skin_mask(rgb.shape, landmarks) & fg & (L > 15) & (L < 97)
+    if skin.sum() < 200:
+        return rgb
+
+    C = np.hypot(A, B)
+    H = np.degrees(np.arctan2(B, A))
+    sa, sb = float(np.median(A[skin])), float(np.median(B[skin]))
+    s_h = float(np.degrees(np.arctan2(sb, sa)))
+    s_l = float(np.median(L[skin]))
+    dh = (H - s_h + 180.0) % 360.0 - 180.0
+    fgs = cv2.GaussianBlur(fg.astype(np.float32), (0, 0), 2.0)
+    like = (np.exp(-(dh / 32.0) ** 2) * np.clip((C - 3.0) / 8.0, 0, 1)
+            * np.clip((L - 22.0) / 15.0, 0, 1) * fgs).astype(np.float32)
+    d = max(float(np.linalg.norm(lm[1] - lm[0])) for lm in landmarks)
+
+    # Face region (soft), with the eyes cut out so eye whites / catchlights
+    # are never touched; and a mouth region for lip color.
+    face = np.zeros((h, w), np.uint8)
+    eyes = np.zeros((h, w), np.uint8)
+    mouth = np.zeros((h, w), np.uint8)
+    for lm in landmarks:
+        dd = float(np.linalg.norm(lm[1] - lm[0]))
+        cx, cy = lm[:, 0].mean(), lm[:, 1].mean()
+        cv2.ellipse(face, (int(cx), int(cy + 0.1 * dd)), (int(1.15 * dd), int(1.55 * dd)), 0, 0, 360, 1, -1)
+        for e in lm[:2]:
+            cv2.ellipse(eyes, (int(e[0]), int(e[1] - 0.02 * dd)), (int(0.3 * dd), int(0.12 * dd)), 0, 0, 360, 1, -1)
+        mc = (lm[3] + lm[4]) / 2
+        cv2.ellipse(mouth, (int(mc[0]), int(mc[1])), (int(0.55 * dd), int(0.3 * dd)), 0, 0, 360, 1, -1)
+    soft = max(2.0, d / 25.0)
+    face_s = cv2.GaussianBlur(face.astype(np.float32), (0, 0), soft) * fgs
+    eyes_s = cv2.GaussianBlur(eyes.astype(np.float32), (0, 0), soft * 0.6)
+    mouth_s = cv2.GaussianBlur(mouth.astype(np.float32), (0, 0), soft * 0.6)
+    face_noeye = face_s * (1.0 - np.clip(eyes_s * 1.5, 0, 1))
+
+    # 1) Matte skin: soft knee on highlights above the typical skin level
+    #    (includes white specular spots on nose / forehead).
+    knee = s_l + 4.0
+    over = np.clip(L - knee, 0, None)
+    matte_w = np.maximum(like, face_noeye * (1.0 - mouth_s)) * amount
+    L -= over * (1.0 - 1.0 / (1.0 + over / 6.0)) * 0.85 * matte_w
+    # shiny spots are also washed out in color: give them back the skin color
+    shine = np.clip(over / 8.0, 0, 1) * matte_w
+    s_c = float(np.hypot(sa, sb))
+    pull = np.clip(1.0 - C / max(s_c, 1.0), 0, 1) * 0.6 * shine
+    C = C + (s_c * 0.85 - C) * pull
+    H = H + ((s_h - H + 180.0) % 360.0 - 180.0) * pull
+
+    # 2) Even skin tone: pull off-hue (pink, lilac, greenish) skin toward the
+    #    person's own skin hue. Natural light/dark shading is kept.
+    H = H - dh * 0.5 * amount * like * (np.abs(dh) < 45)
+    # pinker-than-skin patches in the face (under-eyes, cheeks, around nose)
+    pinkish = ((dh < -6.0) & (dh > -70.0)).astype(np.float32) * np.clip((C - 3.0) / 6.0, 0, 1)
+    w_pink = pinkish * face_noeye * (1.0 - np.clip(mouth_s * 1.5, 0, 1))
+    dh = (H - s_h + 180.0) % 360.0 - 180.0
+    H = H - dh * 0.65 * amount * w_pink
+
+    # 3) Purple / lilac casts in the face (lips, under-eyes, beard shadow) ->
+    #    natural warm rose. Real lips are rose-red, not violet.
+    purple = ((H < 15.0) & (H > -100.0)).astype(np.float32) * face_s * (1.0 - eyes_s)
+    target = s_h + (24.0 - s_h) * np.clip(mouth_s * 1.5, 0, 1)
+    k = np.clip(0.75 * amount + 0.25 * mouth_s, 0, 0.95)
+    H = H + (target - H) * k * purple
+    C = C * (1.0 - 0.25 * amount * purple * (1.0 - mouth_s))
+    A[...] = C * np.cos(np.radians(H))
+    B[...] = C * np.sin(np.radians(H))
+
+    # 4) Real skin texture: two noise scales (fine grain + pore-size), pores
+    #    slightly biased dark like real skin. Same photo -> same texture.
+    rng = np.random.default_rng(h * 7919 + w)
+    s1, s2 = max(0.5, d / 330.0), max(1.0, d / 120.0)
+    t1 = cv2.GaussianBlur(rng.standard_normal((h, w)).astype(np.float32), (0, 0), s1)
+    t2 = cv2.GaussianBlur(rng.standard_normal((h, w)).astype(np.float32), (0, 0), s2)
+    t1 /= t1.std() + 1e-6
+    t2 /= t2.std() + 1e-6
+    tex = 0.6 * t1 + 0.55 * np.minimum(t2, 0.4)
+    amp = 2.6 * amount * np.clip(L / 55.0, 0.35, 1.0)
+    L += tex * amp * like
 
     return _to_rgb(np.dstack([L, A, B]))
 

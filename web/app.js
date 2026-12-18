@@ -39,17 +39,22 @@ function fmtTime(sec) {
 const TONE0 = { brightness: 0, contrast: 0 };
 const PRESETS = {
   id:       { ...TONE0, framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, studio_finish: 0.85, sharpen: 0.3, headroom: 0.08 },
+              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, studio_finish: 0.85, skin_texture: 0.7,
+              sharpen: 0.3, headroom: 0.08 },
   passport: { ...TONE0, framing: "passport", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, studio_finish: 0.85, sharpen: 0.3, headroom: 0.1 },
+              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, studio_finish: 0.85, skin_texture: 0.7,
+              sharpen: 0.3, headroom: 0.1 },
   faded:    { ...TONE0, framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.5, face_strength: 1, color_correction: 1, studio_finish: 1, sharpen: 0.35, headroom: 0.08 },
+              face_fidelity: 0.5, face_strength: 1, color_correction: 1, studio_finish: 1, skin_texture: 0.75,
+              sharpen: 0.35, headroom: 0.08 },
   likeness: { ...TONE0, framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.9, face_strength: 0.85, color_correction: 0.6, studio_finish: 0.7, sharpen: 0.25, headroom: 0.08 },
+              face_fidelity: 0.9, face_strength: 0.85, color_correction: 0.6, studio_finish: 0.7, skin_texture: 0.85,
+              sharpen: 0.25, headroom: 0.08 },
   natural:  { ...TONE0, framing: "auto", remove_background: false, face_model: "codeformer",
-              face_fidelity: 0.7, face_strength: 1, color_correction: 0.5, studio_finish: 0.5, sharpen: 0.25 },
+              face_fidelity: 0.7, face_strength: 1, color_correction: 0.5, studio_finish: 0.5, skin_texture: 0.8,
+              sharpen: 0.25 },
 };
-const SLIDERS = ["face_fidelity", "face_strength", "color_correction", "studio_finish",
+const SLIDERS = ["face_fidelity", "face_strength", "color_correction", "studio_finish", "skin_texture",
                  "brightness", "contrast", "sharpen", "headroom"];
 const SIGNED = new Set(["brightness", "contrast"]);
 let settings = {};

@@ -51,6 +51,23 @@ def _soft_square_mask(size: int) -> np.ndarray:
     return cv2.GaussianBlur(m, (k, k), 0)
 
 
+def _transfer_detail(src: np.ndarray, restored: np.ndarray, amount: float) -> np.ndarray:
+    """Add the fine luminance detail of `src` (original face) onto `restored`."""
+    s = cv2.cvtColor(src, cv2.COLOR_RGB2LAB).astype(np.float32)
+    r = cv2.cvtColor(restored, cv2.COLOR_RGB2LAB).astype(np.float32)
+    ls = s[..., 0]
+    # band-pass: fine texture only, no big shapes (those come from the model)
+    hf = cv2.GaussianBlur(ls, (0, 0), 0.8) - cv2.GaussianBlur(ls, (0, 0), 3.0)
+    hf = np.clip(hf, -18, 18)  # never bring back scan scratches / hard edges
+    # how much fine texture the model already has: add only what is missing
+    lr = r[..., 0]
+    have = np.abs(cv2.GaussianBlur(lr, (0, 0), 0.8) - cv2.GaussianBlur(lr, (0, 0), 3.0))
+    have = cv2.GaussianBlur(have, (0, 0), 6)
+    need = np.clip(1.0 - have / 6.0, 0.25, 1.0)
+    r[..., 0] = np.clip(lr + hf * amount * need, 0, 255)
+    return cv2.cvtColor(r.astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
 def restore_faces(
     rgb: np.ndarray,
     landmarks: list[np.ndarray],
@@ -58,8 +75,14 @@ def restore_faces(
     upscale_fn: Callable[[np.ndarray], np.ndarray] | None = None,
     strength: float = 1.0,
     min_eye_dist: float = 12.0,
+    detail: float = 0.0,
 ) -> tuple[np.ndarray, int]:
-    """Restore each face and blend it back. Returns (image, number of faces restored)."""
+    """Restore each face and blend it back. Returns (image, number of faces restored).
+
+    detail: 0..1, how much of the original (un-restored) fine detail to mix back
+    into the restored face. Face models smooth skin like a beauty filter; this
+    brings back real texture (pores, stubble, fine lines).
+    """
     h, w = rgb.shape[:2]
     out = rgb.astype(np.float32)
     count = 0
@@ -74,6 +97,8 @@ def restore_faces(
                                  flags=cv2.INTER_CUBIC if eye_dist < 126 else cv2.INTER_AREA,
                                  borderMode=cv2.BORDER_REFLECT_101)
         restored = restore_fn(aligned)
+        if detail > 0:
+            restored = _transfer_detail(aligned, restored, detail)
 
         # How much bigger the face is in the image than in the 512 template.
         img_scale = eye_dist / float(FFHQ_512[1, 0] - FFHQ_512[0, 0])
