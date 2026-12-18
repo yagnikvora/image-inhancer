@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photo Enhancer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%235b8cff'/><path d='M16 6l2.6 6.4L25 15l-6.4 2.6L16 24l-2.6-6.4L7 15l6.4-2.6z' fill='white'/></svg>">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 6.1L20.5 10l-6.1 2.4L12 18.5l-2.4-6.1L3.5 10l6.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" opacity=".7"/></svg></span>
+    <div>
+      <h1>Photo Enhancer</h1>
+      <p>Batch crop · clean background · face restore · color fix · upscale</p>
+    </div>
+  </div>
+  <div class="engine" id="engine"><span class="dot"></span><span id="engineText">Starting…</span></div>
+</header>
+
+<div class="layout">
+  <!-- ============================ SETTINGS ============================ -->
+  <aside class="panel side">
+    <section class="card">
+      <h2>Folders</h2>
+      <label class="field">
+        <span>Input photos</span>
+        <div class="path">
+          <input id="inputDir" spellcheck="false">
+          <button class="icon-btn" data-browse="inputDir" title="Choose folder">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+          </button>
+        </div>
+      </label>
+      <label class="field">
+        <span>Save enhanced photos to</span>
+        <div class="path">
+          <input id="outputDir" spellcheck="false">
+          <button class="icon-btn" data-browse="outputDir" title="Choose folder">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+          </button>
+        </div>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Preset</h2>
+      <div class="chips" id="presets">
+        <button data-preset="id" class="chip active">ID photo · white bg</button>
+        <button data-preset="passport" class="chip">Passport 35×45</button>
+        <button data-preset="faded" class="chip">Old / faded print</button>
+        <button data-preset="likeness" class="chip">Max likeness</button>
+        <button data-preset="natural" class="chip">Keep background</button>
+      </div>
+    </section>
+
+    <section class="card settings">
+      <h2>Settings</h2>
+
+      <div class="row2">
+        <label class="field"><span>Output size (long side)</span>
+          <select id="output_long_side">
+            <option value="1024">1024 px</option>
+            <option value="1500">1500 px</option>
+            <option value="2000">2000 px</option>
+            <option value="3000">3000 px</option>
+          </select>
+        </label>
+        <label class="field"><span>Framing</span>
+          <select id="framing">
+            <option value="auto">Auto crop</option>
+            <option value="passport">Passport 35×45</option>
+            <option value="4x5">4 : 5</option>
+            <option value="3x4">3 : 4</option>
+            <option value="1x1">Square</option>
+            <option value="original">Keep original</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="field"><span>Face restoration</span>
+        <div class="seg" id="face_model">
+          <button data-v="codeformer">CodeFormer</button>
+          <button data-v="gfpgan">GFPGAN</button>
+          <button data-v="none">Off</button>
+        </div>
+      </div>
+
+      <label class="field slider" data-show="codeformer">
+        <span>Likeness <em id="face_fidelity_v"></em></span>
+        <input type="range" id="face_fidelity" min="0" max="1" step="0.05">
+        <small><i>more detail</i><i>closer to original face</i></small>
+      </label>
+      <label class="field slider">
+        <span>Face strength <em id="face_strength_v"></em></span>
+        <input type="range" id="face_strength" min="0" max="1" step="0.05">
+      </label>
+      <label class="field slider">
+        <span>Color &amp; contrast fix <em id="color_correction_v"></em></span>
+        <input type="range" id="color_correction" min="0" max="1" step="0.05">
+      </label>
+      <label class="field slider">
+        <span>Sharpen <em id="sharpen_v"></em></span>
+        <input type="range" id="sharpen" min="0" max="1" step="0.05">
+      </label>
+      <label class="field slider">
+        <span>Headroom above head <em id="headroom_v"></em></span>
+        <input type="range" id="headroom" min="0" max="0.3" step="0.01">
+      </label>
+
+      <div class="field">
+        <div class="toggle-row">
+          <span>Remove dust &amp; specks</span>
+          <label class="switch"><input type="checkbox" id="remove_dust"><i></i></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="toggle-row">
+          <span>Replace background</span>
+          <label class="switch"><input type="checkbox" id="remove_background"><i></i></label>
+        </div>
+        <div class="swatches" id="bgSwatches">
+          <button data-c="#ffffff" style="--c:#ffffff" title="White"></button>
+          <button data-c="#f2f2f2" style="--c:#f2f2f2" title="Light grey"></button>
+          <button data-c="#dbe9f7" style="--c:#dbe9f7" title="Light blue"></button>
+          <button data-c="#2f6fd6" style="--c:#2f6fd6" title="Blue"></button>
+          <label class="custom" title="Custom color"><input type="color" id="background_color"></label>
+        </div>
+      </div>
+
+      <div class="row2">
+        <label class="field"><span>File format</span>
+          <select id="output_format">
+            <option value="jpg">JPG (small)</option>
+            <option value="png">PNG (lossless)</option>
+          </select>
+        </label>
+        <div class="field">
+          <span>Skip already done</span>
+          <label class="switch"><input type="checkbox" id="skip_existing"><i></i></label>
+        </div>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button class="btn primary" id="startBtn">
+        <svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg><span>Start batch</span>
+      </button>
+      <button class="btn danger" id="stopBtn" disabled>
+        <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Stop</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ============================== MAIN ============================== -->
+  <main class="main">
+    <nav class="tabs">
+      <button class="tab active" data-tab="batch">Batch progress</button>
+      <button class="tab" data-tab="test">Quick test (1 photo)</button>
+    </nav>
+
+    <!-- ------------------------------ BATCH ------------------------------ -->
+    <section class="tabpane active" id="tab-batch">
+      <div class="card hero">
+        <div class="hero-top">
+          <div>
+            <div class="state" id="stateBadge">Idle</div>
+            <div class="current" id="currentText">Choose your folders and press <b>Start batch</b>.</div>
+          </div>
+          <div class="pct" id="pctText">0%</div>
+        </div>
+        <div class="bar"><div class="fill" id="barFill"></div></div>
+        <div class="stats">
+          <div class="stat"><b id="sDone">0</b><span>Enhanced</span></div>
+          <div class="stat"><b id="sTotal">0</b><span>Total</span></div>
+          <div class="stat"><b id="sSkipped">0</b><span>Skipped</span></div>
+          <div class="stat warn"><b id="sNoFace">0</b><span>No face</span></div>
+          <div class="stat bad"><b id="sFailed">0</b><span>Failed</span></div>
+          <div class="stat"><b id="sAvg">–</b><span>Per photo</span></div>
+          <div class="stat"><b id="sElapsed">–</b><span>Elapsed</span></div>
+          <div class="stat accent"><b id="sEta">–</b><span>Time left</span></div>
+        </div>
+      </div>
+
+      <div class="card live" id="liveCard">
+        <div class="live-head">
+          <h2>Latest result</h2>
+          <span class="muted" id="liveName"></span>
+        </div>
+        <div class="live-body">
+          <figure><figcaption>Before</figcaption><div class="frame"><img id="liveBefore" alt=""></div></figure>
+          <div class="arrow"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+          <figure><figcaption>After</figcaption><div class="frame"><img id="liveAfter" alt=""></div></figure>
+          <figure class="now"><figcaption>Processing now</figcaption>
+            <div class="frame"><img id="nowImg" alt=""><div class="scan"></div></div>
+          </figure>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="gallery-head">
+          <h2>Finished photos <span class="count" id="galCount">0</span></h2>
+          <div class="chips small" id="filters">
+            <button class="chip active" data-f="all">All</button>
+            <button class="chip" data-f="done">Enhanced</button>
+            <button class="chip" data-f="warn">Needs check</button>
+            <button class="chip" data-f="failed">Failed</button>
+            <button class="chip" data-f="skipped">Skipped</button>
+          </div>
+          <button class="btn ghost sm" id="openOutput">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Open output folder
+          </button>
+        </div>
+        <p class="hint">Hover a photo to see the original · click to compare full size.</p>
+        <div class="grid" id="grid"></div>
+        <div class="empty" id="gridEmpty">Enhanced photos will appear here as they finish.</div>
+      </div>
+
+      <details class="card log">
+        <summary><h2>Activity log</h2><span class="muted" id="logCount"></span></summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+
+    <!-- ---------------------------- QUICK TEST ---------------------------- -->
+    <section class="tabpane" id="tab-test">
+      <div class="card">
+        <h2>Try your settings on one photo</h2>
+        <p class="muted">Nothing is saved to your output folder. Adjust the settings on the left and run again until you like the result, then start the batch.</p>
+        <label class="drop" id="drop">
+          <input type="file" id="testFile" accept="image/*">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+          <b>Drop a photo here</b><span>or click to choose</span>
+        </label>
+        <div class="test-actions">
+          <button class="btn primary sm" id="rerunBtn" disabled>Run again with current settings</button>
+          <span class="muted" id="testInfo"></span>
+        </div>
+      </div>
+      <div class="card" id="testResult" hidden>
+        <div class="compare" id="testCompare"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============================ COMPARE MODAL ============================ -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div><b id="mName"></b><span class="muted" id="mMeta"></span></div>
+      <div class="modal-tools">
+        <button class="btn ghost sm" id="mShow">Show in folder</button>
+        <button class="icon-btn" id="mPrev" title="Previous (←)"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button class="icon-btn" id="mNext" title="Next (→)"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        <button class="icon-btn" id="mClose" title="Close (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="compare" id="mCompare"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

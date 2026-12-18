@@ -1,0 +1,122 @@
+"""The full enhancement pipeline for one photo."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+
+from .color import auto_color, remove_dust, unsharp
+from .config import Settings, hex_to_rgb
+from .face import restore_faces
+from .framing import Crop, clean_person_mask, compute_crop, crop_pad, extend_cut_edges
+from .models import Models
+
+
+@dataclass
+class Result:
+    image: np.ndarray
+    faces: int = 0
+    seconds: float = 0.0
+    timings: dict = field(default_factory=dict)
+    warnings: list = field(default_factory=list)
+
+
+def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
+    shrinking = w < img.shape[1]
+    return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA if shrinking else cv2.INTER_LANCZOS4)
+
+
+def _composite(rgb: np.ndarray, alpha: np.ndarray, bg_rgb) -> np.ndarray:
+    """Put the person on a new background, removing the old background color
+    that bleeds into semi-transparent hair edges."""
+    img = rgb.astype(np.float32)
+    a = np.clip(alpha, 0.0, 1.0)[..., None]
+    old_bg_sel = alpha < 0.05
+    if old_bg_sel.sum() > 500:
+        old_bg = np.median(img[old_bg_sel], axis=0)
+        fg = (img - (1.0 - a) * old_bg) / np.maximum(a, 0.3)
+        edge = ((a > 0.02) & (a < 0.98)).astype(np.float32)
+        img = img * (1 - edge) + np.clip(fg, 0, 255) * edge
+    new_bg = np.array(bg_rgb, np.float32)[None, None, :]
+    out = img * a + new_bg * (1.0 - a)
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
+def enhance(rgb: np.ndarray, s: Settings, models: Models) -> Result:
+    t0 = time.perf_counter()
+    timings: dict[str, float] = {}
+    warnings: list[str] = []
+
+    def tick(name: str, start: float) -> float:
+        now = time.perf_counter()
+        timings[name] = round(now - start, 3)
+        return now
+
+    h, w = rgb.shape[:2]
+    t = t0
+
+    # 1) Find the person (used for color reference, cropping and background).
+    mask = None
+    if s.remove_background or s.framing != "original" or s.color_correction > 0:
+        prob = models.segment_person(rgb)
+        mask = clean_person_mask(prob)
+        if mask.sum() < 0.02 * h * w:
+            warnings.append("no person detected; kept original framing")
+            mask = None
+        t = tick("analyze", t)
+
+    # 2) Fix colors / contrast on the original resolution.
+    if s.color_correction > 0 or s.remove_dust:
+        pmask = mask.astype(np.float32) if mask is not None else None
+        landmarks = models.detect_faces(rgb)
+        if s.remove_dust:
+            rgb = remove_dust(rgb, pmask, landmarks)
+        if s.color_correction > 0:
+            rgb = auto_color(rgb, pmask, s.color_correction, landmarks)
+        t = tick("color", t)
+
+    # 3) Crop: remove scan borders, stamps, re-frame.
+    crop = compute_crop(mask, s.framing, s.headroom) if mask is not None else Crop(0, 0, w, h)
+    img = crop_pad(rgb, crop, 255)
+
+    # 4) Upscale to the output size.
+    ch, cw = img.shape[:2]
+    scale = s.output_long_side / max(ch, cw)
+    tw, th = max(1, round(cw * scale)), max(1, round(ch * scale))
+    if scale > 1.05:
+        img = models.upscale4x(img)
+    img = _resize(img, tw, th)
+    t = tick("upscale", t)
+
+    # 5) Restore faces.
+    faces = 0
+    if s.face_model != "none" and s.face_strength > 0:
+        landmarks = models.detect_faces(img)
+        if not landmarks:
+            warnings.append("no face detected")
+        else:
+            img, faces = restore_faces(
+                img, landmarks,
+                restore_fn=lambda f: models.restore_face(f, s.face_model, s.face_fidelity),
+                upscale_fn=models.upscale4x,
+                strength=s.face_strength,
+            )
+        t = tick("faces", t)
+
+    img = unsharp(img, s.sharpen)
+
+    # 6) Clean background.
+    if s.remove_background:
+        alpha = models.segment_person(img)
+        keep = clean_person_mask(alpha, 0.35).astype(np.uint8)
+        k = max(3, int(0.02 * max(tw, th))) | 1
+        keep = cv2.dilate(keep, np.ones((k, k), np.uint8))
+        keep = cv2.GaussianBlur(keep.astype(np.float32), (k, k), 0)
+        alpha = extend_cut_edges(alpha * keep, crop)
+        img = _composite(img, alpha, hex_to_rgb(s.background_color))
+        t = tick("background", t)
+
+    return Result(image=img, faces=faces, seconds=round(time.perf_counter() - t0, 2),
+                  timings=timings, warnings=warnings)

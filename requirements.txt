@@ -1,0 +1,16 @@
+# GPU build of PyTorch (CUDA 12.6) — installed by setup.bat from the PyTorch index:
+#   torch==2.14.1+cu126 torchvision==0.29.1+cu126
+spandrel>=0.4
+spandrel_extra_arches>=0.2
+opencv-python
+pillow
+numpy
+fastapi
+uvicorn[standard]
+python-multipart
+transformers
+timm
+kornia
+einops
+huggingface_hub
+safetensors

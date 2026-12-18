@@ -1,0 +1,21 @@
+# Python / environment
+.venv/
+__pycache__/
+*.pyc
+
+# AI model weights (downloaded by setup.bat / download_models.py)
+models/
+
+# Personal photos and results — never commit
+input/*
+!input/.gitkeep
+output/*
+!output/.gitkeep
+samples/
+cache/
+
+# Misc
+*.part
+.vscode/
+.idea/
+.claude/
