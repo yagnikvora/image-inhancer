@@ -10,7 +10,8 @@ For every photo it:
 4. **Re-frames** the portrait (auto, passport 35×45, 4:5, 3:4, square or original)
 5. **Upscales 4×** (Real-ESRGAN)
 6. **Restores the face** (CodeFormer or GFPGAN) and blends it back seamlessly
-7. **Puts a clean background** behind the person (white or any color)
+7. **Studio finish**: bright, evenly lit face, true blacks, vivid clothes
+8. **Puts a clean background** behind the person (white or any color)
 
 Everything runs offline. Photos never leave your computer.
 
@@ -37,7 +38,9 @@ Double-click **`run.bat`**. The dashboard opens in your browser at http://127.0.
 | Face restoration | CodeFormer (best for old/blurry scans), GFPGAN, or off |
 | Likeness | CodeFormer only. Higher = closer to the real face, lower = more detail |
 | Face strength | How much of the restored face is used (lower = more natural) |
-| Color & contrast fix | 0 = off, 100% = strongest auto correction |
+| Color & contrast fix | 0 = off, 100% = strongest auto correction of the scan (casts, fading) |
+| Studio finish | Final grade toward a bright studio look: well-lit warm skin, true blacks, vivid clothes, even face lighting |
+| Brightness / Contrast | Manual fine-tuning on top (−50% … +50%) |
 | Remove dust & specks | Cleans small scanner dust on clothes/background |
 | Replace background | Swap background for white / grey / blue / any color |
 | Skip already done | Resume safely; turn off to redo everything |

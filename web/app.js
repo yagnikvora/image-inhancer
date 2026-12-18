@@ -36,26 +36,30 @@ function fmtTime(sec) {
 }
 
 /* ================================================================ settings */
+const TONE0 = { brightness: 0, contrast: 0 };
 const PRESETS = {
-  id:       { framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, sharpen: 0.3, headroom: 0.08 },
-  passport: { framing: "passport", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, sharpen: 0.3, headroom: 0.1 },
-  faded:    { framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.5, face_strength: 1, color_correction: 1, sharpen: 0.35, headroom: 0.08 },
-  likeness: { framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
-              face_fidelity: 0.9, face_strength: 0.85, color_correction: 0.6, sharpen: 0.25, headroom: 0.08 },
-  natural:  { framing: "auto", remove_background: false, face_model: "codeformer",
-              face_fidelity: 0.7, face_strength: 1, color_correction: 0.5, sharpen: 0.25 },
+  id:       { ...TONE0, framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
+              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, studio_finish: 0.85, sharpen: 0.3, headroom: 0.08 },
+  passport: { ...TONE0, framing: "passport", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
+              face_fidelity: 0.7, face_strength: 1, color_correction: 0.7, studio_finish: 0.85, sharpen: 0.3, headroom: 0.1 },
+  faded:    { ...TONE0, framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
+              face_fidelity: 0.5, face_strength: 1, color_correction: 1, studio_finish: 1, sharpen: 0.35, headroom: 0.08 },
+  likeness: { ...TONE0, framing: "auto", remove_background: true, background_color: "#ffffff", face_model: "codeformer",
+              face_fidelity: 0.9, face_strength: 0.85, color_correction: 0.6, studio_finish: 0.7, sharpen: 0.25, headroom: 0.08 },
+  natural:  { ...TONE0, framing: "auto", remove_background: false, face_model: "codeformer",
+              face_fidelity: 0.7, face_strength: 1, color_correction: 0.5, studio_finish: 0.5, sharpen: 0.25 },
 };
-const SLIDERS = ["face_fidelity", "face_strength", "color_correction", "sharpen", "headroom"];
+const SLIDERS = ["face_fidelity", "face_strength", "color_correction", "studio_finish",
+                 "brightness", "contrast", "sharpen", "headroom"];
+const SIGNED = new Set(["brightness", "contrast"]);
 let settings = {};
 
 function paintSlider(id) {
   const el = $("#" + id), v = parseFloat(el.value);
   const p = ((v - el.min) / (el.max - el.min)) * 100;
   el.style.setProperty("--p", p + "%");
-  $("#" + id + "_v").textContent = Math.round(v * 100) + "%";
+  const pct = Math.round(v * 100);
+  $("#" + id + "_v").textContent = (SIGNED.has(id) && pct > 0 ? "+" : "") + pct + "%";
 }
 
 function applySettings(s) {

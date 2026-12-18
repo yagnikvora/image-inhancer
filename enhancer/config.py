@@ -32,6 +32,9 @@ class Settings:
     background_color: str = "#ffffff"
     color_correction: float = 0.7     # 0 = off, 1 = full auto color/contrast
     remove_dust: bool = True          # scanner dust / specks
+    studio_finish: float = 0.85       # final grade toward bright, clean studio look
+    brightness: float = 0.0           # -0.5 .. 0.5 manual
+    contrast: float = 0.0             # -0.5 .. 0.5 manual
     sharpen: float = 0.3
     output_format: str = "jpg"        # jpg | png
     jpeg_quality: int = 95
@@ -55,6 +58,9 @@ class Settings:
         s.face_strength = min(max(s.face_strength, 0.0), 1.0)
         s.color_correction = min(max(s.color_correction, 0.0), 1.0)
         s.sharpen = min(max(s.sharpen, 0.0), 1.5)
+        s.studio_finish = min(max(s.studio_finish, 0.0), 1.0)
+        s.brightness = min(max(s.brightness, -0.5), 0.5)
+        s.contrast = min(max(s.contrast, -0.5), 0.5)
         s.headroom = min(max(s.headroom, 0.0), 0.5)
         s.jpeg_quality = int(min(max(s.jpeg_quality, 60), 100))
         if s.framing not in FRAMING_ASPECTS:

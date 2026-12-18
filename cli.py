@@ -15,6 +15,12 @@ from enhancer.models import Models
 
 
 def main() -> int:
+    # Windows consoles / pipes may not be UTF-8; never crash on ✓ or … in the log
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description="Batch photo enhancer")
     ap.add_argument("input", nargs="?", default="input")
     ap.add_argument("output", nargs="?", default="output")
@@ -23,6 +29,9 @@ def main() -> int:
     ap.add_argument("--face", choices=["codeformer", "gfpgan", "none"], default="codeformer")
     ap.add_argument("--fidelity", type=float, default=0.7)
     ap.add_argument("--color", type=float, default=0.7)
+    ap.add_argument("--studio", type=float, default=0.85, help="studio finish 0..1")
+    ap.add_argument("--brightness", type=float, default=0.0, help="-0.5 .. 0.5")
+    ap.add_argument("--contrast", type=float, default=0.0, help="-0.5 .. 0.5")
     ap.add_argument("--bg", default="#ffffff", help="background color, e.g. #ffffff")
     ap.add_argument("--keep-bg", action="store_true", help="do not replace the background")
     ap.add_argument("--no-dust", action="store_true", help="skip dust / speck removal")
@@ -32,7 +41,8 @@ def main() -> int:
 
     settings = Settings.from_dict(dict(
         output_long_side=a.size, framing=a.framing, face_model=a.face, face_fidelity=a.fidelity,
-        color_correction=a.color, background_color=a.bg, remove_background=not a.keep_bg, remove_dust=not a.no_dust,
+        color_correction=a.color, studio_finish=a.studio, brightness=a.brightness, contrast=a.contrast,
+        background_color=a.bg, remove_background=not a.keep_bg, remove_dust=not a.no_dust,
         output_format="png" if a.png else "jpg", skip_existing=not a.redo))
 
     runner = BatchRunner(Models())

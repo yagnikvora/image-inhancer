@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .color import auto_color, remove_dust, unsharp
+from .color import auto_color, remove_dust, studio_finish, unsharp
 from .config import Settings, hex_to_rgb
 from .face import restore_faces
 from .framing import Crop, clean_person_mask, compute_crop, crop_pad, extend_cut_edges
@@ -92,24 +92,30 @@ def enhance(rgb: np.ndarray, s: Settings, models: Models) -> Result:
 
     # 5) Restore faces.
     faces = 0
-    if s.face_model != "none" and s.face_strength > 0:
-        landmarks = models.detect_faces(img)
-        if not landmarks:
-            warnings.append("no face detected")
-        else:
-            img, faces = restore_faces(
-                img, landmarks,
-                restore_fn=lambda f: models.restore_face(f, s.face_model, s.face_fidelity),
-                upscale_fn=models.upscale4x,
-                strength=s.face_strength,
-            )
+    landmarks = models.detect_faces(img)
+    if not landmarks:
+        warnings.append("no face detected")
+    elif s.face_model != "none" and s.face_strength > 0:
+        img, faces = restore_faces(
+            img, landmarks,
+            restore_fn=lambda f: models.restore_face(f, s.face_model, s.face_fidelity),
+            upscale_fn=models.upscale4x,
+            strength=s.face_strength,
+        )
         t = tick("faces", t)
+
+    # 6) Studio finish: final brightness / contrast / color grade.
+    alpha = None
+    if s.remove_background or s.studio_finish > 0:
+        alpha = models.segment_person(img)
+    if s.studio_finish > 0 or s.brightness or s.contrast:
+        img = studio_finish(img, alpha, landmarks, s.studio_finish, s.brightness, s.contrast)
+        t = tick("finish", t)
 
     img = unsharp(img, s.sharpen)
 
-    # 6) Clean background.
+    # 7) Clean background.
     if s.remove_background:
-        alpha = models.segment_person(img)
         keep = clean_person_mask(alpha, 0.35).astype(np.uint8)
         k = max(3, int(0.02 * max(tw, th))) | 1
         keep = cv2.dilate(keep, np.ones((k, k), np.uint8))

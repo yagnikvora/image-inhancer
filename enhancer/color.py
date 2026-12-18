@@ -131,6 +131,129 @@ def auto_color(rgb: np.ndarray, person: np.ndarray | None, strength: float,
     return cv2.cvtColor(lab8, cv2.COLOR_LAB2RGB)
 
 
+def _smooth_curve(xs: list[float], ys: list[float], sigma: float = 2.5) -> tuple[np.ndarray, np.ndarray]:
+    """Monotone tone curve through anchor points, smoothed (L units 0..100)."""
+    grid = np.linspace(0, 100, 1001)
+    curve = np.interp(grid, xs, ys)
+    r = int(sigma * 30)
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / (sigma * 10)) ** 2)
+    curve = np.convolve(np.pad(curve, r, mode="edge"), k / k.sum(), mode="valid")
+    return grid, curve
+
+
+# "Studio" look, measured from reference results: bright warm skin, true
+# blacks, clean highlights and vivid (but natural) clothing colors.
+STUDIO_SKIN_L = 77.0
+STUDIO_SKIN_CHROMA = 30.0
+STUDIO_SKIN_HUE = 48.0
+
+
+def studio_finish(rgb: np.ndarray, person: np.ndarray | None, landmarks: list[np.ndarray] | None,
+                  strength: float, brightness: float = 0.0, contrast: float = 0.0) -> np.ndarray:
+    """Final grade on the finished (upscaled, face-restored) image.
+
+    strength: 0..1 how far to move toward the studio look.
+    brightness / contrast: -0.5..0.5 manual adjustments on top.
+    """
+    if strength <= 0 and brightness == 0 and contrast == 0:
+        return rgb
+    h, w = rgb.shape[:2]
+    lab = _to_lab(rgb)
+    L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
+    fg = person > 0.5 if person is not None else np.ones((h, w), bool)
+    if fg.sum() < 0.02 * h * w:
+        fg = np.ones((h, w), bool)
+    skin = skin_mask(rgb.shape, landmarks or []) & fg & (L > 15) & (L < 97)
+    has_skin = skin.sum() > 200
+
+    # --- 1) Color: skin toward a warm healthy tone, clothes more vivid -------
+    C = np.hypot(A, B)
+    H = np.degrees(np.arctan2(B, A))
+    skin_like = np.zeros((h, w), np.float32)
+    if has_skin and strength > 0:
+        sa, sb = float(np.median(A[skin])), float(np.median(B[skin]))
+        s_c = float(np.hypot(sa, sb))
+        s_h = float(np.degrees(np.arctan2(sb, sa))) if s_c > 4 else STUDIO_SKIN_HUE
+        # how "skin-like" each pixel is (hue near the measured skin hue, some color, mid lightness)
+        dh = (H - s_h + 180.0) % 360.0 - 180.0
+        skin_like = (np.exp(-(dh / 28.0) ** 2) * np.clip((C - 3.0) / 8.0, 0, 1)
+                     * np.clip((L - 18.0) / 20.0, 0, 1) * np.clip((99.0 - L) / 10.0, 0, 1)).astype(np.float32)
+        # add (not multiply) the missing colorfulness, so already-rich shadow
+        # areas of the face don't turn orange
+        d_c = float(np.clip(STUDIO_SKIN_CHROMA - s_c, -10.0, 18.0)) * strength
+        d_h = float(np.clip(STUDIO_SKIN_HUE - s_h, -20, 20)) * strength
+        C = np.maximum(C + d_c * skin_like * np.clip(1.2 - C / 45.0, 0.2, 1.0), 0.0)
+        H = H + d_h * skin_like
+
+        # Inside the face, odd-colored shadows (purple/blue beard shadow,
+        # green scanner tint) are desaturated toward neutral.
+        face = np.zeros((h, w), np.uint8)
+        for lm in landmarks or []:
+            d = float(np.linalg.norm(lm[1] - lm[0]))
+            cx, cy = lm[:, 0].mean(), lm[:, 1].mean()
+            cv2.ellipse(face, (int(cx), int(cy + 0.1 * d)), (int(1.25 * d), int(1.7 * d)), 0, 0, 360, 1, -1)
+        face = cv2.GaussianBlur(face.astype(np.float32), (0, 0), max(2.0, w / 300.0))
+        odd = np.clip((np.abs(dh) - 40.0) / 40.0, 0, 1) * face
+        C = C * (1.0 - 0.7 * strength * odd)
+    # vibrance for clothes etc.: low-saturation colors gain most, but true
+    # greys / whites stay neutral
+    vib = 0.9 * strength * np.clip(1.0 - C / 50.0, 0, 1) * np.clip((C - 5.0) / 8.0, 0, 1) \
+        * (1.0 - skin_like) * np.clip((L - 30.0) / 20.0, 0, 1)
+    C = C * (1.0 + vib)
+    # black hair / black clothes: neutral, no blue / purple / teal tint
+    C = C * (1.0 - (1.0 - (0.3 + 0.7 * np.clip((L - 10.0) / 25.0, 0, 1))) * strength)
+    A[...] = C * np.cos(np.radians(H))
+    B[...] = C * np.sin(np.radians(H))
+
+    # --- 2) Tone: true blacks, face at studio exposure, clean highlights -----
+    lo, hi = (float(v) for v in np.percentile(L[fg], [0.5, 99.7]))
+    mid = float(np.median(L[skin])) if has_skin else float(np.median(L[fg]))
+    lo_t = lo + (1.5 - lo) * strength if lo > 1.5 else lo
+    hi_t = hi + (min(92.0, hi + 4.0) - hi) * strength if hi < 85.0 else hi
+    mid_t = mid + ((STUDIO_SKIN_L if has_skin else max(mid, 50.0)) - mid) * strength
+    mid_t = float(np.clip(mid_t + brightness * 30.0, 10.0, 92.0))
+    anchors = [(lo, lo_t)]
+    # Black clothes / dark hair should look black, not dark grey.
+    Cn = np.hypot(A, B)
+    dark_neutral = fg & (L < 45.0) & (Cn < 12.0)
+    if dark_neutral.sum() > 0.08 * fg.sum():
+        d = float(np.median(L[dark_neutral]))
+        if d > lo + 3:
+            anchors.append((d, d + (d * 0.5 - d) * strength))
+    anchors += [(mid, mid_t), (hi, hi_t)]
+    xs, ys = [0.0], [0.0]
+    for x, y in anchors:
+        if x > xs[-1] + 2 and y > ys[-1] + 2 and x < 98 and y < 98:
+            xs.append(x)
+            ys.append(y)
+    xs.append(100.0)
+    ys.append(100.0)
+    grid, curve = _smooth_curve(xs, ys)
+    if contrast:
+        # S-curve around the subject's mid-tone
+        pivot = mid_t
+        s = 1.0 + contrast
+        curve = pivot + (curve - pivot) * s
+        curve = np.clip(curve, 0, 100)
+        curve = np.maximum.accumulate(curve)
+    L[...] = np.interp(L, grid, curve)
+
+    # --- 3) Soft fill light on the face: even out shadowed cheeks like studio
+    #        lighting. Eyes, brows, beard and hair (dark) are left alone.
+    if has_skin and strength > 0:
+        face = np.zeros((h, w), np.uint8)
+        for lm in landmarks or []:
+            d = float(np.linalg.norm(lm[1] - lm[0]))
+            cx, cy = lm[:, 0].mean(), lm[:, 1].mean()
+            cv2.ellipse(face, (int(cx), int(cy + 0.1 * d)), (int(1.2 * d), int(1.6 * d)), 0, 0, 360, 1, -1)
+        face = cv2.GaussianBlur(face.astype(np.float32), (0, 0), max(3.0, w / 150.0))
+        skin_l = float(np.median(L[skin]))
+        lift = np.clip(skin_l - L, 0, None) * np.clip((L - 38.0) / 12.0, 0, 1) * skin_like
+        L += 0.4 * strength * lift * face
+
+    return _to_rgb(np.dstack([L, A, B]))
+
+
 def remove_dust(rgb: np.ndarray, person: np.ndarray | None,
                 landmarks: list[np.ndarray] | None = None) -> np.ndarray:
     """Remove small scanner dust / scratches: light specks on dark areas and
