@@ -100,6 +100,10 @@ function applySettings(s) {
   $$("#size_mode button").forEach((b) => b.classList.toggle("active", b.dataset.v === settings.size_mode));
   $$(".sizebox").forEach((el) => el.classList.toggle("on", el.dataset.mode === settings.size_mode));
   $("#sizeInfo").textContent = sizeInfo();
+  $$("[data-size-chips] .chip").forEach((c) => {     // highlight the quick button that matches
+    const want = JSON.parse(c.dataset.set);
+    c.classList.toggle("active", Object.keys(want).every((k) => settings[k] === want[k]));
+  });
   const locked = settings.size_mode === "custom" && settings.size_w > 0 && settings.size_h > 0;
   $("#framing").closest(".field").classList.toggle("framing-locked", locked);
   $("#framing").value = settings.framing;

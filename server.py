@@ -45,6 +45,15 @@ app = FastAPI(title="Photo Enhancer", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=ROOT / "web"), name="static")
 
 
+@app.middleware("http")
+async def _no_stale_ui(request, call_next):
+    """Always re-check the dashboard's CSS/JS so an update never shows a half-old page."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.on_event("startup")
 def _startup():
     threading.Thread(target=_warmup, daemon=True).start()
@@ -52,7 +61,12 @@ def _startup():
 
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "web" / "index.html", headers={"Cache-Control": "no-store"})
+    # Stamp the CSS/JS links with their file time so the browser fetches a new copy after an update.
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    for name in ("app.css", "app.js"):
+        v = int((ROOT / "web" / name).stat().st_mtime)
+        html = html.replace(f"/static/{name}\"", f"/static/{name}?v={v}\"")
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/info")

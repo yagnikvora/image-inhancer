@@ -88,7 +88,7 @@
             <option value="in">inch</option>
           </select>
         </div>
-        <div class="unit-input dpi"><span>Print DPI</span><input type="number" id="dpi" min="50" max="1200" step="1"></div>
+        <div class="dpi-row"><span>Print DPI</span><div class="unit-input"><input type="number" id="dpi" min="50" max="1200" step="1"><b>DPI</b></div></div>
         <div class="chips small" data-size-chips>
           <button class="chip" data-set='{"size_w":35,"size_h":45,"size_unit":"mm"}'>Passport 35×45 mm</button>
           <button class="chip" data-set='{"size_w":2,"size_h":2,"size_unit":"in"}'>2×2 in</button>
@@ -124,7 +124,7 @@
         </label>
         <label class="field"><span>Max file size</span>
           <div class="unit-input"><input type="number" id="max_file_kb" min="0" step="1" placeholder="No limit"><b>KB</b></div>
-          <small><i>JPG only · lowers quality, not size</i></small>
+          <small><i>JPG only · optional</i></small>
         </label>
       </div>
 
