@@ -19,13 +19,17 @@ from fastapi.staticfiles import StaticFiles
 
 from enhancer.batch import BatchRunner
 from enhancer.config import CACHE_DIR, FRAMING_ASPECTS, IMAGE_EXTS, ROOT, Settings
-from enhancer.imageio import read_rgb, thumbnail_jpeg, write_rgb
+from enhancer.imageio import read_rgb, thumbnail, write_rgb
 from enhancer.models import Models
 from enhancer.pipeline import enhance
+from enhancer.signature import SigSettings, crop_original, extract_signature
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("ENHANCER_PORT", "7860"))
 PREVIEW_DIR = CACHE_DIR / "preview"
 PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+SIG_IN, SIG_OUT = ROOT / "signatures" / "input", ROOT / "signatures" / "output"
+for _d in (SIG_IN, SIG_OUT):
+    _d.mkdir(parents=True, exist_ok=True)
 
 models = Models()
 runner = BatchRunner(models)
@@ -79,6 +83,9 @@ def info():
         "framings": list(FRAMING_ASPECTS),
         "default_input": str(ROOT / "input"),
         "default_output": str(ROOT / "output"),
+        "sig_defaults": SigSettings().to_dict(),
+        "default_sig_input": str(SIG_IN),
+        "default_sig_output": str(SIG_OUT),
         "busy": runner.busy,
     }
 
@@ -86,9 +93,10 @@ def info():
 # ------------------------------------------------------------------ batch
 @app.post("/api/batch/start")
 def batch_start(payload: dict = Body(...)):
+    kind = payload.get("kind", "photo")
+    settings = (SigSettings if kind == "signature" else Settings).from_dict(payload.get("settings"))
     try:
-        runner.start(payload.get("input_dir", ""), payload.get("output_dir", ""),
-                     Settings.from_dict(payload.get("settings")))
+        runner.start(payload.get("input_dir", ""), payload.get("output_dir", ""), settings, kind)
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True}
@@ -128,16 +136,16 @@ def _checked(path: str) -> Path:
 
 
 @lru_cache(maxsize=3000)
-def _thumb(path: str, mtime: float, size: int) -> bytes:
-    return thumbnail_jpeg(path, size)
+def _thumb(path: str, mtime: float, size: int) -> tuple[bytes, str]:
+    return thumbnail(path, size)
 
 
 @app.get("/api/thumb")
 def thumb(path: str = Query(...), size: int = 360):
     p = _checked(path)
     size = max(64, min(size, 1600))
-    data = _thumb(str(p), p.stat().st_mtime, size)
-    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+    data, mime = _thumb(str(p), p.stat().st_mtime, size)
+    return Response(data, media_type=mime, headers={"Cache-Control": "max-age=3600"})
 
 
 @app.get("/api/file")
@@ -177,10 +185,7 @@ def open_path(payload: dict = Body(...)):
 
 
 # ------------------------------------------------------------- quick test
-@app.post("/api/preview")
-def preview(image: UploadFile = File(...), settings: str = Form("{}")):
-    if not engine["ready"]:
-        raise HTTPException(503, "AI models are still loading — try again in a moment.")
+def _save_upload(image: UploadFile) -> tuple[str, Path]:
     ext = Path(image.filename or "x.jpg").suffix.lower()
     if ext not in IMAGE_EXTS:
         raise HTTPException(400, "Unsupported file type")
@@ -189,6 +194,14 @@ def preview(image: UploadFile = File(...), settings: str = Form("{}")):
     pid = uuid.uuid4().hex[:10]
     before = PREVIEW_DIR / f"{pid}_before{ext}"
     before.write_bytes(image.file.read())
+    return pid, before
+
+
+@app.post("/api/preview")
+def preview(image: UploadFile = File(...), settings: str = Form("{}")):
+    if not engine["ready"]:
+        raise HTTPException(503, "AI models are still loading — try again in a moment.")
+    pid, before = _save_upload(image)
     s = Settings.from_dict(json.loads(settings or "{}"))
     try:
         res = enhance(read_rgb(before), s, models)
@@ -204,6 +217,30 @@ def preview(image: UploadFile = File(...), settings: str = Form("{}")):
             "kb": round(after.stat().st_size / 1024), "dpi": s.dpi,
             "faces": res.faces, "warnings": res.warnings, "timings": res.timings,
             "size": [w, h]}
+
+
+@app.post("/api/sig-preview")
+def sig_preview(image: UploadFile = File(...), settings: str = Form("{}")):
+    """Signature quick test - no AI models needed, so it works while they are still loading."""
+    pid, before = _save_upload(image)
+    s = SigSettings.from_dict(json.loads(settings or "{}"))
+    try:
+        rgb = read_rgb(before)
+        res = extract_signature(rgb, s)
+    except ValueError as e:
+        raise HTTPException(422, str(e).capitalize())
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(500, f"Processing failed: {e}")
+    after = PREVIEW_DIR / f"{pid}_after.png"
+    write_rgb(after, res.image, "png")
+    h, w = res.image.shape[:2]
+    crop = crop_original(rgb, res)          # same area and size, so the slider lines up
+    before_crop = PREVIEW_DIR / f"{pid}_before_crop.jpg"
+    write_rgb(before_crop, crop, "jpg", 92)
+    return {"before": str(before_crop), "after": str(after), "seconds": res.seconds,
+            "kb": round(after.stat().st_size / 1024), "warnings": res.warnings,
+            "size": [w, h], "angle": round(res.angle, 1)}
 
 
 if __name__ == "__main__":

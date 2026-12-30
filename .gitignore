@@ -11,6 +11,10 @@ input/*
 !input/.gitkeep
 output/*
 !output/.gitkeep
+signatures/input/*
+!signatures/input/.gitkeep
+signatures/output/*
+!signatures/output/.gitkeep
 samples/
 cache/
 

@@ -13,9 +13,17 @@
     <span class="logo"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 6.1L20.5 10l-6.1 2.4L12 18.5l-2.4-6.1L3.5 10l6.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" opacity=".7"/></svg></span>
     <div>
       <h1>Photo Enhancer</h1>
-      <p>Batch crop · clean background · face restore · color fix · upscale</p>
+      <p id="brandSub">Batch crop · clean background · face restore · color fix · upscale</p>
     </div>
   </div>
+  <nav class="modes" id="appMode" aria-label="What to process">
+    <button data-mode="photo" title="Enhance ID / passport photos">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Photos
+    </button>
+    <button data-mode="signature" title="Clean signatures to transparent PNG">
+      <svg viewBox="0 0 24 24"><path d="M3 17c2.5-7 5-10 6-7.5S6.5 17 9 17s3-6 5.5-6-1 5.5 1.5 5.5 3-2.5 5-2.5"/><path d="M3 21h18"/></svg>Signatures
+    </button>
+  </nav>
   <div class="engine" id="engine"><span class="dot"></span><span id="engineText">Starting…</span></div>
 </header>
 
@@ -25,7 +33,7 @@
     <section class="card">
       <h2>Folders</h2>
       <label class="field">
-        <span>Input photos</span>
+        <span><b class="photo-only">Input photos</b><b class="sig-only">Signature photos / scans</b></span>
         <div class="path">
           <input id="inputDir" spellcheck="false">
           <button class="icon-btn" data-browse="inputDir" title="Choose folder">
@@ -34,7 +42,7 @@
         </div>
       </label>
       <label class="field">
-        <span>Save enhanced photos to</span>
+        <span><b class="photo-only">Save enhanced photos to</b><b class="sig-only">Save transparent PNGs to</b></span>
         <div class="path">
           <input id="outputDir" spellcheck="false">
           <button class="icon-btn" data-browse="outputDir" title="Choose folder">
@@ -44,7 +52,7 @@
       </label>
     </section>
 
-    <section class="card">
+    <section class="card photo-only">
       <h2>Preset</h2>
       <div class="chips" id="presets">
         <button data-preset="id" class="chip active">ID photo · white bg</button>
@@ -55,7 +63,69 @@
       </div>
     </section>
 
-    <section class="card settings">
+    <!-- ------------------------- signature settings ------------------------- -->
+    <section class="card settings sig-only">
+      <h2>Signature settings</h2>
+      <div class="sig-badge">
+        <span class="ink-swatch"><svg viewBox="0 0 24 24"><path d="M2.5 15.5c2-6 4-8.5 5-6.5s-2 7 .5 7 2.5-5.5 4.5-5.5-1 4.5 1 4.5 2.5-2.5 4-2.5 2 1 4 1"/></svg></span>
+        <div><b>Pure black ink</b><small>Transparent background · PNG · tight crop</small></div>
+      </div>
+
+      <div class="field"><span>Size <em id="sigSizeInfo"></em></span>
+        <div class="unit-input"><input type="number" id="sig_long_side" min="100" max="6000" step="1"><b>px long side</b></div>
+        <div class="chips small" id="sigSizeChips">
+          <button class="chip" data-v="600">600</button>
+          <button class="chip" data-v="1000">1000</button>
+          <button class="chip" data-v="1200">1200</button>
+          <button class="chip" data-v="1500">1500</button>
+          <button class="chip" data-v="2000">2000</button>
+        </div>
+      </div>
+
+      <div class="field"><span>Find</span>
+        <div class="seg two" id="sig_pick">
+          <button data-v="auto">Signature only</button>
+          <button data-v="all">Keep all ink</button>
+        </div>
+        <small><i>Signature only skips printed text, stamps and far-away marks.</i></small>
+      </div>
+
+      <label class="field slider">
+        <span>Faint strokes <em id="sig_sensitivity_v"></em></span>
+        <input type="range" id="sig_sensitivity" min="0" max="1" step="0.05">
+        <small><i>strong ink only</i><i>keep faint lines</i></small>
+      </label>
+      <label class="field slider">
+        <span>Remove dots &amp; specks <em id="sig_clean_v"></em></span>
+        <input type="range" id="sig_clean" min="0" max="1" step="0.05">
+        <small><i>keep every dot</i><i>strong clean-up</i></small>
+      </label>
+      <label class="field slider">
+        <span>Margin around signature <em id="sig_margin_v"></em></span>
+        <input type="range" id="sig_margin" min="0" max="0.3" step="0.01">
+      </label>
+
+      <div class="field">
+        <div class="toggle-row">
+          <span>Remove form &amp; ruled lines</span>
+          <label class="switch"><input type="checkbox" id="sig_remove_lines"><i></i></label>
+        </div>
+      </div>
+      <div class="field">
+        <div class="toggle-row">
+          <span>Straighten tilted photo</span>
+          <label class="switch"><input type="checkbox" id="sig_straighten"><i></i></label>
+        </div>
+      </div>
+      <div class="field">
+        <div class="toggle-row">
+          <span>Skip already done</span>
+          <label class="switch"><input type="checkbox" id="sig_skip_existing"><i></i></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card settings photo-only">
       <h2>Settings</h2>
 
       <div class="field"><span>Output size <em id="sizeInfo"></em></span>
@@ -227,7 +297,7 @@
   <main class="main">
     <nav class="tabs">
       <button class="tab active" data-tab="batch">Batch progress</button>
-      <button class="tab" data-tab="test">Quick test (1 photo)</button>
+      <button class="tab" data-tab="test">Quick test</button>
     </nav>
 
     <!-- ------------------------------ BATCH ------------------------------ -->
@@ -242,12 +312,12 @@
         </div>
         <div class="bar"><div class="fill" id="barFill"></div></div>
         <div class="stats">
-          <div class="stat"><b id="sDone">0</b><span>Enhanced</span></div>
+          <div class="stat"><b id="sDone">0</b><span id="sDoneLbl">Enhanced</span></div>
           <div class="stat"><b id="sTotal">0</b><span>Total</span></div>
           <div class="stat"><b id="sSkipped">0</b><span>Skipped</span></div>
-          <div class="stat warn"><b id="sNoFace">0</b><span>No face</span></div>
+          <div class="stat warn photo-only"><b id="sNoFace">0</b><span>No face</span></div>
           <div class="stat bad"><b id="sFailed">0</b><span>Failed</span></div>
-          <div class="stat"><b id="sAvg">–</b><span>Per photo</span></div>
+          <div class="stat"><b id="sAvg">–</b><span id="sAvgLbl">Per photo</span></div>
           <div class="stat"><b id="sElapsed">–</b><span>Elapsed</span></div>
           <div class="stat accent"><b id="sEta">–</b><span>Time left</span></div>
         </div>
@@ -270,7 +340,7 @@
 
       <div class="card">
         <div class="gallery-head">
-          <h2>Finished photos <span class="count" id="galCount">0</span></h2>
+          <h2>Finished <span class="photo-only">photos</span><span class="sig-only">signatures</span> <span class="count" id="galCount">0</span></h2>
           <div class="chips small" id="filters">
             <button class="chip active" data-f="all">All</button>
             <button class="chip" data-f="done">Enhanced</button>
@@ -284,7 +354,7 @@
         </div>
         <p class="hint">Hover a photo to see the original · click to compare full size.</p>
         <div class="grid" id="grid"></div>
-        <div class="empty" id="gridEmpty">Enhanced photos will appear here as they finish.</div>
+        <div class="empty" id="gridEmpty">Results will appear here as they finish.</div>
       </div>
 
       <details class="card log">
@@ -296,15 +366,17 @@
     <!-- ---------------------------- QUICK TEST ---------------------------- -->
     <section class="tabpane" id="tab-test">
       <div class="card">
-        <h2>Try your settings on one photo</h2>
-        <p class="muted">Nothing is saved to your output folder. Adjust the settings on the left and run again until you like the result, then start the batch.</p>
+        <h2>Try your settings on one <span class="photo-only">photo</span><span class="sig-only">signature</span></h2>
+        <p class="muted photo-only">Nothing is saved to your output folder. Adjust the settings on the left and run again until you like the result, then start the batch.</p>
+        <p class="muted sig-only">Nothing is saved to your output folder. The result updates by itself when you change a setting on the left.</p>
         <label class="drop" id="drop">
           <input type="file" id="testFile" accept="image/*">
           <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
-          <b>Drop a photo here</b><span>or click to choose</span>
+          <b>Drop an image here</b><span>or click to choose</span>
         </label>
         <div class="test-actions">
           <button class="btn primary sm" id="rerunBtn" disabled>Run again with current settings</button>
+          <a class="btn ghost sm sig-only" id="sigDownload" hidden download>Download PNG</a>
           <span class="muted" id="testInfo"></span>
         </div>
       </div>

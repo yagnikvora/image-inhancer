@@ -58,11 +58,18 @@ def write_rgb(path: str | Path, rgb: np.ndarray, fmt: str = "jpg", quality: int 
     return warning
 
 
-def thumbnail_jpeg(path: str | Path, size: int = 400) -> bytes:
+def thumbnail(path: str | Path, size: int = 400) -> tuple[bytes, str]:
+    """Small preview: JPEG, or PNG when the image has transparency (signatures)."""
     with Image.open(path) as im:
-        im = ImageOps.exif_transpose(im).convert("RGB")
+        im = ImageOps.exif_transpose(im)
+        alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+        im = im.convert("RGBA" if alpha else "RGB")
         im.thumbnail((size, size), Image.LANCZOS)
+        if alpha:
+            buf = io.BytesIO()
+            im.save(buf, "PNG", compress_level=1)
+            return buf.getvalue(), "image/png"
         rgb = np.array(im)
     ok, buf = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR),
                            [cv2.IMWRITE_JPEG_QUALITY, 85])
-    return buf.tobytes()
+    return buf.tobytes(), "image/jpeg"

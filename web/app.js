@@ -123,6 +123,61 @@ function applySettings(s) {
   store.set("settings", settings);
 }
 
+/* ---- signature settings */
+const SIG_SLIDERS = ["sensitivity", "clean", "margin"];
+let sigSettings = {};
+
+function applySig(s) {
+  sigSettings = { ...sigSettings, ...s };
+  setNum("sig_long_side", sigSettings.long_side);
+  $$("#sigSizeChips .chip").forEach((c) => c.classList.toggle("active", +c.dataset.v === sigSettings.long_side));
+  $("#sigSizeInfo").textContent = `${sigSettings.long_side} px wide (or tall)`;
+  $$("#sig_pick button").forEach((b) => b.classList.toggle("active", b.dataset.v === sigSettings.pick));
+  SIG_SLIDERS.forEach((k) => { $("#sig_" + k).value = sigSettings[k]; paintSlider("sig_" + k); });
+  ["remove_lines", "straighten", "skip_existing"].forEach((k) => ($("#sig_" + k).checked = !!sigSettings[k]));
+  store.set("sigSettings", sigSettings);
+}
+
+function bindSig() {
+  const change = (k, v) => { applySig({ [k]: v }); if (k !== "skip_existing") autoTest(); };
+  $("#sig_long_side").onchange = (e) => change("long_side", Math.min(6000, Math.max(100, +e.target.value || 1200)));
+  $$("#sigSizeChips .chip").forEach((c) => (c.onclick = () => change("long_side", +c.dataset.v)));
+  $$("#sig_pick button").forEach((b) => (b.onclick = () => change("pick", b.dataset.v)));
+  SIG_SLIDERS.forEach((k) => {
+    $("#sig_" + k).oninput = (e) => { applySig({ [k]: parseFloat(e.target.value) }); };
+    $("#sig_" + k).onchange = () => autoTest();
+  });
+  ["remove_lines", "straighten", "skip_existing"].forEach((k) => ($("#sig_" + k).onchange = (e) => change(k, e.target.checked)));
+}
+
+/* ---- photos / signatures mode */
+let mode = "photo", INFO = {};
+const isSig = () => mode === "signature";
+const dirKey = (id) => (isSig() ? "sig_" + id : id);
+const SUBTITLE = {
+  photo: "Batch crop · clean background · face restore · color fix · upscale",
+  signature: "Rough signature photo → clean transparent PNG with pure black ink",
+};
+
+function setMode(m) {
+  mode = m === "signature" ? "signature" : "photo";
+  store.set("mode", mode);
+  document.body.classList.toggle("mode-sig", isSig());
+  $$("#appMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  $("#brandSub").textContent = SUBTITLE[mode];
+  document.title = isSig() ? "Signature Cleaner · Photo Enhancer" : "Photo Enhancer";
+  $("#inputDir").value = store.get(dirKey("inputDir"), (isSig() ? INFO.default_sig_input : INFO.default_input) || "");
+  $("#outputDir").value = store.get(dirKey("outputDir"), (isSig() ? INFO.default_sig_output : INFO.default_output) || "");
+  testFile = null; $("#testFile").value = "";            // a photo and a signature need different tests
+  $("#testResult").hidden = true; $("#testInfo").textContent = ""; $("#sigDownload").hidden = true;
+  $("#rerunBtn").disabled = true;
+  renderEngine();
+  if (!gal.items.length) {                 // nothing shown yet: frames follow the chosen mode
+    $("#grid").classList.toggle("sig", isSig());
+    $("#liveCard").classList.toggle("sig", isSig());
+  }
+}
+
 function setPreset(name) {
   $$("#presets .chip").forEach((c) => c.classList.toggle("active", c.dataset.preset === name));
   store.set("preset", name);
@@ -150,21 +205,22 @@ function bindSettings() {
   $$("#presets .chip").forEach((c) => (c.onclick = () => { applySettings(PRESETS[c.dataset.preset]); setPreset(c.dataset.preset); }));
 
   for (const id of ["inputDir", "outputDir"]) {
-    $("#" + id).onchange = (e) => store.set(id, e.target.value.trim());
+    $("#" + id).onchange = (e) => store.set(dirKey(id), e.target.value.trim());
   }
   $$("[data-browse]").forEach((b) => (b.onclick = async () => {
     const id = b.dataset.browse;
     b.disabled = true;
     try {
       const r = await api("/api/browse", { method: "POST", body: { initial: $("#" + id).value } });
-      if (r.path) { $("#" + id).value = r.path; store.set(id, r.path); }
+      if (r.path) { $("#" + id).value = r.path; store.set(dirKey(id), r.path); }
     } catch (e) { toast(e.message, true); }
     b.disabled = false;
   }));
 }
 
 /* =================================================================== batch */
-const gal = { items: [], filter: "all", sinceItem: 0, sinceLog: 0, lastState: "", openIndex: -1, gen: 0 };
+const gal = { items: [], filter: "all", sinceItem: 0, sinceLog: 0, lastState: "", openIndex: -1, gen: 0, kind: "photo" };
+const facesText = (it) => (gal.kind === "signature" ? "" : ` · ${it.faces} face${it.faces === 1 ? "" : "s"}`);
 
 function itemClass(it) {
   if (it.status === "failed") return "failed";
@@ -244,6 +300,12 @@ const STATE_LABEL = { idle: "Idle", loading: "Loading models", running: "Running
 
 function renderStatus(s) {
   const active = ["loading", "running", "stopping"].includes(s.state);
+  gal.kind = s.state === "idle" ? mode : (s.kind || "photo");
+  const sig = gal.kind === "signature";
+  $("#grid").classList.toggle("sig", sig);
+  $("#liveCard").classList.toggle("sig", sig);
+  $("#sDoneLbl").textContent = sig ? "Cleaned" : "Enhanced";
+  $("#sAvgLbl").textContent = sig ? "Per signature" : "Per photo";
   const badge = $("#stateBadge");
   badge.textContent = STATE_LABEL[s.state] || s.state;
   badge.className = "state " + (active ? "running" : s.state);
@@ -256,10 +318,10 @@ function renderStatus(s) {
 
   let cur;
   if (s.state === "running" && s.current) cur = `Processing <b>${escapeHtml(s.current)}</b> · ${s.processed + 1} of ${s.total}`;
-  else if (s.state === "loading") cur = "Loading AI models onto the GPU…";
-  else if (s.state === "finished") cur = `All done — <b>${s.done}</b> photos enhanced in ${fmtTime(s.elapsed)}.`;
+  else if (s.state === "loading") cur = sig ? "Starting…" : "Loading AI models onto the GPU…";
+  else if (s.state === "finished") cur = `All done — <b>${s.done}</b> ${sig ? "signatures cleaned" : "photos enhanced"} in ${fmtTime(s.elapsed)}.`;
   else if (s.state === "stopped") cur = `Stopped at ${s.processed} of ${s.total}. Press Start to continue where you left off.`;
-  else if (s.state === "stopping") cur = "Finishing the current photo, then stopping…";
+  else if (s.state === "stopping") cur = `Finishing the current ${sig ? "signature" : "photo"}, then stopping…`;
   else if (s.state === "error") cur = "Something went wrong — see the activity log.";
   else cur = "Choose your folders and press <b>Start batch</b>.";
   $("#currentText").innerHTML = cur;
@@ -289,7 +351,7 @@ function renderStatus(s) {
       const v = Math.round(last.finished_at);
       $("#liveBefore").src = thumbUrl(last.src, 640);
       $("#liveAfter").src = thumbUrl(last.dst, 640, v);
-      $("#liveName").textContent = `${last.name} · ${last.seconds}s · ${last.faces} face${last.faces === 1 ? "" : "s"}`
+      $("#liveName").textContent = `${last.name} · ${last.seconds}s${facesText(last)}`
         + (last.message ? ` · ⚠ ${last.message}` : "");
     }
   }
@@ -305,7 +367,7 @@ function renderStatus(s) {
   $("#logCount").textContent = s.log_count ? `${s.log_count} lines` : "";
 
   if (gal.lastState && active !== ["loading", "running", "stopping"].includes(gal.lastState)) {
-    if (s.state === "finished") toast(`Finished! ${s.done} photos enhanced.`);
+    if (s.state === "finished") toast(`Finished! ${s.done} ${sig ? "signatures cleaned" : "photos enhanced"}.`);
   }
   gal.lastState = s.state;
   return active;
@@ -330,10 +392,11 @@ async function poll() {
 
 async function startBatch() {
   const input_dir = $("#inputDir").value.trim(), output_dir = $("#outputDir").value.trim();
-  store.set("inputDir", input_dir); store.set("outputDir", output_dir);
+  store.set(dirKey("inputDir"), input_dir); store.set(dirKey("outputDir"), output_dir);
   $("#startBtn").disabled = true;
   try {
-    await api("/api/batch/start", { method: "POST", body: { input_dir, output_dir, settings } });
+    await api("/api/batch/start", { method: "POST",
+      body: { input_dir, output_dir, kind: mode, settings: isSig() ? sigSettings : settings } });
     resetGallery();
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, 100);
@@ -374,8 +437,9 @@ function openModal(idx) {
   if (!it) return;
   gal.openIndex = idx;
   $("#mName").textContent = it.name;
-  $("#mMeta").textContent = it.status === "skipped" ? "Enhanced in an earlier run"
-    : `${it.seconds}s · ${it.faces} face${it.faces === 1 ? "" : "s"}${it.message ? " · ⚠ " + it.message : ""}`;
+  $("#mMeta").textContent = it.status === "skipped" ? "Done in an earlier run"
+    : `${it.seconds}s${facesText(it)}${it.message ? " · ⚠ " + it.message : ""}`;
+  $("#modal").classList.toggle("sig", gal.kind === "signature");
   buildCompare($("#mCompare"), fileUrl(it.src), fileUrl(it.dst, Math.round(it.finished_at)));
   $("#modal").hidden = false;
 }
@@ -390,47 +454,81 @@ function stepModal(d) {
 function closeModal() { $("#modal").hidden = true; gal.openIndex = -1; }
 
 /* ============================================================== quick test */
-let testFile = null;
+let testFile = null, testBusy = false, testAgain = false, autoTimer = null;
 async function runTest() {
   if (!testFile) return;
+  if (testBusy) { testAgain = true; return; }
+  testBusy = true;
+  const sig = isSig();
   const fd = new FormData();
   fd.append("image", testFile);
-  fd.append("settings", JSON.stringify(settings));
+  fd.append("settings", JSON.stringify(sig ? sigSettings : settings));
   $("#drop").classList.add("busy");
   $("#rerunBtn").disabled = true;
-  $("#testInfo").textContent = "Enhancing…";
+  $("#testInfo").textContent = sig ? "Cleaning…" : "Enhancing…";
   try {
-    const r = await api("/api/preview", { method: "POST", body: fd });
-    $("#testResult").hidden = false;
-    buildCompare($("#testCompare"), fileUrl(r.before), fileUrl(r.after));
-    const t = Object.entries(r.timings).map(([k, v]) => `${k} ${v}s`).join(" · ");
-    $("#testInfo").textContent = `Done in ${r.seconds}s · ${r.size[0]}×${r.size[1]} px · ${r.kb} KB · ${r.faces} face(s)`
-      + (r.warnings.length ? ` · ⚠ ${r.warnings.join(", ")}` : "") + `  (${t})`;
+    const r = await api(sig ? "/api/sig-preview" : "/api/preview", { method: "POST", body: fd });
+    if (sig === isSig()) {
+      $("#testResult").hidden = false;
+      $("#testCompare").classList.toggle("sig", sig);
+      buildCompare($("#testCompare"), fileUrl(r.before), fileUrl(r.after));
+      const warn = r.warnings.length ? ` · ⚠ ${r.warnings.join(", ")}` : "";
+      if (sig) {
+        $("#testInfo").textContent = `Done in ${r.seconds}s · ${r.size[0]}×${r.size[1]} px · ${r.kb} KB · transparent PNG`
+          + (r.angle ? ` · straightened ${r.angle}°` : "") + warn;
+        const a = $("#sigDownload");
+        a.href = fileUrl(r.after); a.download = (testFile.name.replace(/\.[^.]+$/, "") || "signature") + ".png";
+        a.hidden = false;
+      } else {
+        const t = Object.entries(r.timings).map(([k, v]) => `${k} ${v}s`).join(" · ");
+        $("#testInfo").textContent = `Done in ${r.seconds}s · ${r.size[0]}×${r.size[1]} px · ${r.kb} KB · ${r.faces} face(s)`
+          + warn + `  (${t})`;
+      }
+    }
   } catch (e) {
     $("#testInfo").textContent = "";
     toast(e.message, true, 6000);
   }
   $("#drop").classList.remove("busy");
   $("#rerunBtn").disabled = false;
+  testBusy = false;
+  if (testAgain) { testAgain = false; runTest(); }
+}
+
+function autoTest() {                       // signatures are fast: refresh the quick test as settings change
+  if (!isSig() || !testFile) return;
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(runTest, 200);
 }
 
 function bindTest() {
   const drop = $("#drop");
-  $("#testFile").onchange = (e) => { testFile = e.target.files[0]; runTest(); };
+  $("#testFile").onchange = (e) => { if (e.target.files[0]) { testFile = e.target.files[0]; runTest(); } };
   ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", (e) => { testFile = e.dataTransfer.files[0]; runTest(); });
+  drop.addEventListener("drop", (e) => { if (e.dataTransfer.files[0]) { testFile = e.dataTransfer.files[0]; runTest(); } });
   $("#rerunBtn").onclick = runTest;
 }
 
 /* ==================================================================== init */
+function renderEngine() {
+  const i = INFO, el = $("#engine");
+  if (!i.device) return;
+  if (isSig()) {                            // signatures need no AI models
+    el.className = "engine ready";
+    $("#engineText").textContent = "Signature mode · ready";
+    return;
+  }
+  el.className = "engine" + (i.ready ? " ready" : i.error ? " error" : "");
+  $("#engineText").textContent = i.error ? "Model error: " + i.error
+    : i.ready ? `${i.device} · ready` : `${i.device} · loading AI models…`;
+}
+
 async function engineStatus() {
   try {
     const i = await api("/api/info");
-    const el = $("#engine");
-    el.className = "engine" + (i.ready ? " ready" : i.error ? " error" : "");
-    $("#engineText").textContent = i.error ? "Model error: " + i.error
-      : i.ready ? `${i.device} · ready` : `${i.device} · loading AI models…`;
+    INFO = i;
+    renderEngine();
     if (!i.ready && !i.error) setTimeout(engineStatus, 1500);
     return i;
   } catch {
@@ -444,10 +542,12 @@ async function engineStatus() {
   const defaults = info?.defaults || {};
   applySettings({ ...defaults, ...store.get("settings", {}) });
   setPreset(store.get("preset", "id"));
-  $("#inputDir").value = store.get("inputDir", info?.default_input || "");
-  $("#outputDir").value = store.get("outputDir", info?.default_output || "");
+  applySig({ ...(info?.sig_defaults || {}), ...store.get("sigSettings", {}) });
   bindSettings();
+  bindSig();
   bindTest();
+  setMode(store.get("mode", "photo"));
+  $$("#appMode button").forEach((b) => (b.onclick = () => b.dataset.mode !== mode && setMode(b.dataset.mode)));
 
   $("#startBtn").onclick = startBatch;
   $("#stopBtn").onclick = () => api("/api/batch/stop", { method: "POST" }).catch((e) => toast(e.message, true));

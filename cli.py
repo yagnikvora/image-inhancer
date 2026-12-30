@@ -4,6 +4,7 @@
     .venv\\Scripts\\python cli.py input output --framing passport --face gfpgan --size 2000
     .venv\\Scripts\\python cli.py input output --width 35 --height 45 --unit mm --dpi 300 --max-kb 200
     .venv\\Scripts\\python cli.py input output --percent 200
+    .venv\\Scripts\\python cli.py signatures\\input signatures\\output --signature --size 1200
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import time
 from enhancer.batch import BatchRunner
 from enhancer.config import FRAMING_ASPECTS, Settings
 from enhancer.models import Models
+from enhancer.signature import SigSettings
 
 
 def main() -> int:
@@ -26,7 +28,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Batch photo enhancer")
     ap.add_argument("input", nargs="?", default="input")
     ap.add_argument("output", nargs="?", default="output")
-    ap.add_argument("--size", type=int, default=1500, help="output long side in px")
+    ap.add_argument("--size", type=int, default=0, help="output long side in px (photos 1500, signatures 1200)")
     ap.add_argument("--framing", choices=list(FRAMING_ASPECTS), default="auto")
     ap.add_argument("--face", choices=["codeformer", "gfpgan", "none"], default="codeformer")
     ap.add_argument("--fidelity", type=float, default=0.7)
@@ -46,10 +48,19 @@ def main() -> int:
     ap.add_argument("--dpi", type=int, default=300, help="for mm/cm/in, also saved in the file")
     ap.add_argument("--percent", type=float, default=0, help="output = this %% of the cropped photo")
     ap.add_argument("--max-kb", type=int, default=0, help="max JPG file size in KB (0 = no limit)")
+    ap.add_argument("--signature", action="store_true", help="signature mode: transparent PNG, pure black ink")
+    ap.add_argument("--keep-all", action="store_true", help="signature mode: keep all ink, not only the signature")
+    ap.add_argument("--straighten", action="store_true", help="signature mode: level a tilted photo")
+    ap.add_argument("--margin", type=float, default=0.05, help="signature mode: transparent margin (0.05 = 5%%)")
     a = ap.parse_args()
 
+    if a.signature:
+        sig = SigSettings.from_dict(dict(long_side=a.size or 1200, margin=a.margin, straighten=a.straighten,
+                                         pick="all" if a.keep_all else "auto", skip_existing=not a.redo))
+        return _run(BatchRunner(Models()), a.input, a.output, sig, "signature")
+
     settings = Settings.from_dict(dict(
-        output_long_side=a.size, framing=a.framing, face_model=a.face, face_fidelity=a.fidelity,
+        output_long_side=a.size or 1500, framing=a.framing, face_model=a.face, face_fidelity=a.fidelity,
         color_correction=a.color, studio_finish=a.studio, skin_texture=a.skin, brightness=a.brightness, contrast=a.contrast,
         background_color=a.bg, remove_background=not a.keep_bg, remove_dust=not a.no_dust,
         output_format="png" if a.png else "jpg", skip_existing=not a.redo,
@@ -57,8 +68,11 @@ def main() -> int:
         size_w=a.width, size_h=a.height, size_unit=a.unit, dpi=a.dpi,
         size_percent=a.percent or 100, max_file_kb=a.max_kb))
 
-    runner = BatchRunner(Models())
-    runner.start(a.input, a.output, settings)
+    return _run(BatchRunner(Models()), a.input, a.output, settings, "photo")
+
+
+def _run(runner: BatchRunner, inp: str, out: str, settings, kind: str) -> int:
+    runner.start(inp, out, settings, kind)
     seen_log = 0
     try:
         while runner.busy:

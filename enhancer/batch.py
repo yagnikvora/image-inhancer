@@ -11,6 +11,9 @@ from .config import IMAGE_EXTS, Settings
 from .imageio import read_rgb, write_rgb
 from .models import Models
 from .pipeline import enhance
+from .signature import SigSettings, extract_signature
+
+KINDS = ("photo", "signature")
 
 
 def list_images(folder: Path) -> list[Path]:
@@ -39,6 +42,7 @@ class Item:
 @dataclass
 class BatchState:
     state: str = "idle"    # idle | loading | running | stopping | finished | stopped | error
+    kind: str = "photo"    # photo | signature
     input_dir: str = ""
     output_dir: str = ""
     total: int = 0
@@ -70,7 +74,10 @@ class BatchRunner:
     def busy(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, input_dir: str, output_dir: str, settings: Settings) -> None:
+    def start(self, input_dir: str, output_dir: str, settings: Settings | SigSettings,
+              kind: str = "photo") -> None:
+        if kind not in KINDS:
+            raise ValueError(f"Unknown mode: {kind}")
         if self.busy:
             raise RuntimeError("A batch is already running.")
         inp, out = Path(input_dir).expanduser().resolve(), Path(output_dir).expanduser().resolve()
@@ -84,11 +91,11 @@ class BatchRunner:
             raise ValueError(f"No images (.jpg .png .webp .bmp .tif) found in {inp}")
         self._stop.clear()
         with self._lock:
-            self.state = BatchState(state="loading", input_dir=str(inp), output_dir=str(out),
+            self.state = BatchState(state="loading", kind=kind, input_dir=str(inp), output_dir=str(out),
                                     total=len(files), started_at=time.time(),
                                     settings=settings.to_dict())
         self._log(f"Found {len(files)} images in {inp}")
-        self._thread = threading.Thread(target=self._run, args=(files, inp, out, settings),
+        self._thread = threading.Thread(target=self._run, args=(files, inp, out, settings, kind),
                                         daemon=True, name="batch")
         self._thread.start()
 
@@ -107,7 +114,7 @@ class BatchRunner:
             eta = remaining * active if (s.done + s.failed) and s.state in ("running", "loading") else None
             end = s.finished_at or time.time()
             return {
-                "state": s.state, "input_dir": s.input_dir, "output_dir": s.output_dir,
+                "state": s.state, "kind": s.kind, "input_dir": s.input_dir, "output_dir": s.output_dir,
                 "total": s.total, "processed": s.processed, "done": s.done,
                 "failed": s.failed, "skipped": s.skipped, "no_face": s.no_face,
                 "current": s.current, "current_src": s.current_src,
@@ -137,7 +144,7 @@ class BatchRunner:
             if item.status == "done":
                 s.done += 1
                 s.work_seconds += item.seconds
-                if item.faces == 0 and self.state.settings.get("face_model") != "none":
+                if s.kind == "photo" and item.faces == 0 and s.settings.get("face_model") != "none":
                     s.no_face += 1
             elif item.status == "failed":
                 s.failed += 1
@@ -145,19 +152,23 @@ class BatchRunner:
             else:
                 s.skipped += 1
 
-    def _run(self, files: list[Path], inp: Path, out: Path, settings: Settings) -> None:
+    def _run(self, files: list[Path], inp: Path, out: Path, settings, kind: str) -> None:
+        sig = kind == "signature"
         try:
-            self._log(f"Loading AI models on {self.models.device_name}…")
-            self.models.warmup(settings.face_model)
+            if sig:
+                self._log("Signature mode: cleaning to transparent PNG (no AI models needed).")
+            else:
+                self._log(f"Loading AI models on {self.models.device_name}…")
+                self.models.warmup(settings.face_model)
             with self._lock:
                 self.state.state = "running"
-            self._log("Models ready. Processing started.")
+            self._log("Processing started." if sig else "Models ready. Processing started.")
 
             for idx, src in enumerate(files):
                 if self._stop.is_set():
                     break
                 rel = str(src.relative_to(inp))
-                dst = output_path_for(src, inp, out, settings.output_format)
+                dst = output_path_for(src, inp, out, "png" if sig else settings.output_format)
                 with self._lock:
                     self.state.current, self.state.current_src = rel, str(src)
 
@@ -168,16 +179,21 @@ class BatchRunner:
                 t0 = time.perf_counter()
                 try:
                     rgb = read_rgb(src)
-                    res = enhance(rgb, settings, self.models)
-                    w = write_rgb(dst, res.image, settings.output_format, settings.jpeg_quality,
-                                  settings.dpi, settings.max_file_kb)
-                    if w:
-                        res.warnings.append(w)
+                    if sig:
+                        res = extract_signature(rgb, settings)
+                        write_rgb(dst, res.image, "png")
+                        faces, what = 0, f"{res.image.shape[1]}×{res.image.shape[0]} px"
+                    else:
+                        res = enhance(rgb, settings, self.models)
+                        w = write_rgb(dst, res.image, settings.output_format, settings.jpeg_quality,
+                                      settings.dpi, settings.max_file_kb)
+                        if w:
+                            res.warnings.append(w)
+                        faces, what = res.faces, f"{res.faces} face{'s' if res.faces != 1 else ''}"
                     secs = round(time.perf_counter() - t0, 2)
                     msg = "; ".join(res.warnings)
-                    self._add(Item(idx, rel, str(src), str(dst), "done", secs, res.faces, msg))
-                    self._log(f"✓ {rel}  ({secs}s, {res.faces} face{'s' if res.faces != 1 else ''})"
-                              + (f"  ⚠ {msg}" if msg else ""))
+                    self._add(Item(idx, rel, str(src), str(dst), "done", secs, faces, msg))
+                    self._log(f"✓ {rel}  ({secs}s, {what})" + (f"  ⚠ {msg}" if msg else ""))
                 except Exception as e:  # keep going on bad files
                     secs = round(time.perf_counter() - t0, 2)
                     self._add(Item(idx, rel, str(src), str(dst), "failed", secs, 0, str(e)))
@@ -194,7 +210,7 @@ class BatchRunner:
                 s.current = s.current_src = ""
                 s.finished_at = time.time()
             self._log(("Stopped. " if stopped else "All done! ")
-                      + f"{self.state.done} enhanced, {self.state.skipped} skipped, "
+                      + f"{self.state.done} {'cleaned' if sig else 'enhanced'}, {self.state.skipped} skipped, "
                         f"{self.state.failed} failed.")
         except Exception as e:
             traceback.print_exc()

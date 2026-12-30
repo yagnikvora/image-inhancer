@@ -50,6 +50,32 @@ Double-click **`run.bat`**. The dashboard opens in your browser at http://127.0.
 
 The **Needs check** filter in the gallery shows photos where no face or person was detected. Review those by hand.
 
+## Signatures
+
+Switch to **Signatures** at the top of the dashboard. It turns rough photos or scans of signatures into a
+**transparent PNG with pure black ink**, cut tight around the signature. No AI models are needed, so it runs in
+well under a second per signature, even on a PC without a GPU.
+
+It flattens shadows and yellow or grey paper, removes form lines, ruled-paper lines and folds, removes dust,
+and keeps only the signature. Printed text, stamps and other writing are left out, and a blue-pen signature is
+separated from black printed text. Faint strokes become solid black with smooth natural edges.
+
+Default folders: `signatures\input` and `signatures\output` (any folder works, also on the network).
+Use **Quick test**: the result updates by itself while you move the sliders, and **Download PNG** saves it.
+
+| Setting | What it does |
+|---|---|
+| Size | Long side of the PNG in px (the other side follows the signature's shape) |
+| Find | **Signature only** skips printed text and far-away marks; **Keep all ink** keeps everything |
+| Faint strokes | Higher keeps very light pen / pencil lines |
+| Remove dots & specks | Higher removes bigger dust specks (too high can remove the dot of an *i*) |
+| Margin | Transparent space around the signature |
+| Remove form & ruled lines | Removes long straight printed lines; the signer's own underline is kept |
+| Straighten tilted photo | Levels a photo taken at a slight angle (off by default, since many signatures slope on purpose) |
+
+**Needs check** shows signatures with very faint ink, or with other writing that was left out. Check those by hand.
+A black signature that touches black printed text (a label under the line) may keep a few printed letters.
+
 ## Command line (no UI)
 
 ```
@@ -57,6 +83,7 @@ The **Needs check** filter in the gallery shows photos where no face or person w
 .venv\Scripts\python cli.py in out --framing passport --face gfpgan --size 2000 --png
 .venv\Scripts\python cli.py in out --width 35 --height 45 --unit mm --dpi 300 --max-kb 200
 .venv\Scripts\python cli.py in out --percent 200
+.venv\Scripts\python cli.py signatures\input signatures\output --signature --size 1200
 .venv\Scripts\python cli.py --help
 ```
 
@@ -83,7 +110,9 @@ enhancer/
   color.py              color, tone, skin and dust correction
   face.py               face detection, alignment, paste-back
   framing.py            person crop / border removal
+  signature.py          signature cleaner (transparent PNG, black ink)
   batch.py              background batch runner
+signatures/             default signature input / output folders
 models/                 AI model weights
 ```
 
