@@ -58,15 +58,59 @@
     <section class="card settings">
       <h2>Settings</h2>
 
-      <div class="row2">
-        <label class="field"><span>Output size (long side)</span>
-          <select id="output_long_side">
-            <option value="1024">1024 px</option>
-            <option value="1500">1500 px</option>
-            <option value="2000">2000 px</option>
-            <option value="3000">3000 px</option>
+      <div class="field"><span>Output size <em id="sizeInfo"></em></span>
+        <div class="seg" id="size_mode">
+          <button data-v="long">Long side</button>
+          <button data-v="custom">Custom size</button>
+          <button data-v="percent">Percent</button>
+        </div>
+      </div>
+
+      <div class="sizebox" data-mode="long">
+        <div class="unit-input"><input type="number" id="output_long_side" min="256" max="8000" step="1"><b>px</b></div>
+        <div class="chips small" data-size-chips>
+          <button class="chip" data-set='{"output_long_side":1024}'>1024</button>
+          <button class="chip" data-set='{"output_long_side":1500}'>1500</button>
+          <button class="chip" data-set='{"output_long_side":2000}'>2000</button>
+          <button class="chip" data-set='{"output_long_side":3000}'>3000</button>
+        </div>
+      </div>
+
+      <div class="sizebox" data-mode="custom">
+        <div class="dims">
+          <input type="number" id="size_w" min="0" step="any" placeholder="Width">
+          <span>×</span>
+          <input type="number" id="size_h" min="0" step="any" placeholder="Height">
+          <select id="size_unit">
+            <option value="px">px</option>
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="in">inch</option>
           </select>
-        </label>
+        </div>
+        <div class="unit-input dpi"><span>Print DPI</span><input type="number" id="dpi" min="50" max="1200" step="1"></div>
+        <div class="chips small" data-size-chips>
+          <button class="chip" data-set='{"size_w":35,"size_h":45,"size_unit":"mm"}'>Passport 35×45 mm</button>
+          <button class="chip" data-set='{"size_w":2,"size_h":2,"size_unit":"in"}'>2×2 in</button>
+          <button class="chip" data-set='{"size_w":51,"size_h":51,"size_unit":"mm"}'>51×51 mm</button>
+          <button class="chip" data-set='{"size_w":4,"size_h":6,"size_unit":"in"}'>4×6 in</button>
+          <button class="chip" data-set='{"size_w":600,"size_h":600,"size_unit":"px"}'>600×600 px</button>
+        </div>
+        <small><i>Leave width or height empty to keep the photo's shape.</i></small>
+      </div>
+
+      <div class="sizebox" data-mode="percent">
+        <div class="unit-input"><input type="number" id="size_percent" min="5" max="1000" step="1"><b>%</b></div>
+        <div class="chips small" data-size-chips>
+          <button class="chip" data-set='{"size_percent":50}'>50%</button>
+          <button class="chip" data-set='{"size_percent":100}'>100%</button>
+          <button class="chip" data-set='{"size_percent":200}'>200%</button>
+          <button class="chip" data-set='{"size_percent":300}'>300%</button>
+        </div>
+        <small><i>Of the cropped photo. 200% = twice as big (AI upscaled).</i></small>
+      </div>
+
+      <div class="row2">
         <label class="field"><span>Framing</span>
           <select id="framing">
             <option value="auto">Auto crop</option>
@@ -76,6 +120,11 @@
             <option value="1x1">Square</option>
             <option value="original">Keep original</option>
           </select>
+          <small id="framingNote"><i>Shape set by your custom size</i></small>
+        </label>
+        <label class="field"><span>Max file size</span>
+          <div class="unit-input"><input type="number" id="max_file_kb" min="0" step="1" placeholder="No limit"><b>KB</b></div>
+          <small><i>JPG only · lowers quality, not size</i></small>
         </label>
       </div>
 

@@ -34,7 +34,8 @@ Double-click **`run.bat`**. The dashboard opens in your browser at http://127.0.
 
 | Setting | What it does |
 |---|---|
-| Output size | Long side of the result in pixels |
+| Output size | **Long side** (px), **Custom size** (width × height in px, mm, cm or inch, with print DPI; leave one side empty to keep the shape) or **Percent** of the cropped photo. An exact width × height also sets the crop shape. DPI is saved in the file so it prints at the right size |
+| Max file size | JPG only: lowers JPG quality (never the pixel size) until the file is under this many KB, for upload portals |
 | Framing | Auto crop around the person, fixed aspect, or keep original frame |
 | Face restoration | CodeFormer (best for old/blurry scans), GFPGAN, or off |
 | Likeness | CodeFormer only. Higher = closer to the real face, lower = more detail |
@@ -54,6 +55,8 @@ The **Needs check** filter in the gallery shows photos where no face or person w
 ```
 .venv\Scripts\python cli.py "D:\Photos\in" "D:\Photos\out"
 .venv\Scripts\python cli.py in out --framing passport --face gfpgan --size 2000 --png
+.venv\Scripts\python cli.py in out --width 35 --height 45 --unit mm --dpi 300 --max-kb 200
+.venv\Scripts\python cli.py in out --percent 200
 .venv\Scripts\python cli.py --help
 ```
 

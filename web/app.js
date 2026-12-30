@@ -67,9 +67,41 @@ function paintSlider(id) {
   $("#" + id + "_v").textContent = (SIGNED.has(id) && pct > 0 ? "+" : "") + pct + "%";
 }
 
+/* ---- output size helpers */
+const PER_INCH = { px: null, mm: 25.4, cm: 2.54, in: 1 };
+const DECIMALS = { px: 0, mm: 1, cm: 2, in: 2 };
+const toPx = (v, unit, dpi) => (PER_INCH[unit] ? (v / PER_INCH[unit]) * dpi : v);
+const fromPx = (px, unit, dpi) => (PER_INCH[unit] ? (px / dpi) * PER_INCH[unit] : px);
+const roundU = (v, unit) => +v.toFixed(DECIMALS[unit]);
+const NUM_FIELDS = ["output_long_side", "size_w", "size_h", "dpi", "size_percent", "max_file_kb"];
+
+function setNum(id, v) {
+  const el = $("#" + id);
+  if (document.activeElement === el) return;           // don't fight the user while typing
+  el.value = v ? String(v) : "";
+}
+
+function sizeInfo() {
+  const s = settings;
+  if (s.size_mode === "custom") {
+    const w = Math.round(toPx(s.size_w || 0, s.size_unit, s.dpi));
+    const h = Math.round(toPx(s.size_h || 0, s.size_unit, s.dpi));
+    if (!w && !h) return "enter a size";
+    return `= ${w || "auto"} × ${h || "auto"} px`;
+  }
+  if (s.size_mode === "percent") return `${s.size_percent}% of each photo`;
+  return `${s.output_long_side} px long side`;
+}
+
 function applySettings(s) {
   settings = { ...settings, ...s };
-  $("#output_long_side").value = String(settings.output_long_side);
+  NUM_FIELDS.forEach((id) => setNum(id, settings[id]));
+  $("#size_unit").value = settings.size_unit;
+  $$("#size_mode button").forEach((b) => b.classList.toggle("active", b.dataset.v === settings.size_mode));
+  $$(".sizebox").forEach((el) => el.classList.toggle("on", el.dataset.mode === settings.size_mode));
+  $("#sizeInfo").textContent = sizeInfo();
+  const locked = settings.size_mode === "custom" && settings.size_w > 0 && settings.size_h > 0;
+  $("#framing").closest(".field").classList.toggle("framing-locked", locked);
   $("#framing").value = settings.framing;
   $("#output_format").value = settings.output_format;
   $("#remove_background").checked = !!settings.remove_background;
@@ -93,8 +125,15 @@ function setPreset(name) {
 }
 
 function bindSettings() {
-  const change = (k, v) => { applySettings({ [k]: v }); setPreset(null); };
-  $("#output_long_side").onchange = (e) => change("output_long_side", +e.target.value);
+  const change = (k, v) => { applySettings(k ? { [k]: v } : v); setPreset(null); };
+  NUM_FIELDS.forEach((id) => ($("#" + id).onchange = (e) => change(id, Math.max(0, +e.target.value || 0))));
+  $$("#size_mode button").forEach((b) => (b.onclick = () => change("size_mode", b.dataset.v)));
+  $("#size_unit").onchange = (e) => {               // convert the numbers to the new unit
+    const from = settings.size_unit, to = e.target.value, dpi = settings.dpi;
+    const conv = (v) => (v > 0 ? roundU(fromPx(toPx(v, from, dpi), to, dpi), to) : 0);
+    change(null, { size_unit: to, size_w: conv(settings.size_w), size_h: conv(settings.size_h) });
+  };
+  $$("[data-size-chips] .chip").forEach((c) => (c.onclick = () => change(null, JSON.parse(c.dataset.set))));
   $("#framing").onchange = (e) => change("framing", e.target.value);
   $("#output_format").onchange = (e) => change("output_format", e.target.value);
   $("#remove_background").onchange = (e) => change("remove_background", e.target.checked);
@@ -361,7 +400,7 @@ async function runTest() {
     $("#testResult").hidden = false;
     buildCompare($("#testCompare"), fileUrl(r.before), fileUrl(r.after));
     const t = Object.entries(r.timings).map(([k, v]) => `${k} ${v}s`).join(" · ");
-    $("#testInfo").textContent = `Done in ${r.seconds}s · ${r.size[0]}×${r.size[1]} px · ${r.faces} face(s)`
+    $("#testInfo").textContent = `Done in ${r.seconds}s · ${r.size[0]}×${r.size[1]} px · ${r.kb} KB · ${r.faces} face(s)`
       + (r.warnings.length ? ` · ⚠ ${r.warnings.join(", ")}` : "") + `  (${t})`;
   } catch (e) {
     $("#testInfo").textContent = "";

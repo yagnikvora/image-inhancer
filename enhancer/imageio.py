@@ -1,6 +1,7 @@
 """Unicode-safe image read/write (cv2.imread fails on non-ASCII Windows paths)."""
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import cv2
@@ -19,20 +20,42 @@ def read_rgb(path: str | Path) -> np.ndarray:
         return np.array(im.convert("RGB"))
 
 
-def write_rgb(path: str | Path, rgb: np.ndarray, fmt: str = "jpg", quality: int = 95) -> None:
+def _encode(im: Image.Image, fmt: str, quality: int, dpi: int) -> bytes:
+    buf = io.BytesIO()
+    if fmt == "png":
+        im.save(buf, "PNG", compress_level=3, dpi=(dpi, dpi))
+    else:
+        im.save(buf, "JPEG", quality=quality, optimize=True, dpi=(dpi, dpi))
+    return buf.getvalue()
+
+
+def write_rgb(path: str | Path, rgb: np.ndarray, fmt: str = "jpg", quality: int = 95,
+              dpi: int = 300, max_kb: int = 0) -> str | None:
+    """Save atomically with DPI metadata. For JPG with max_kb > 0 the quality is lowered
+    (never the pixel size) until the file fits. Returns a warning if it cannot fit."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    if fmt == "png":
-        ok, buf = cv2.imencode(".png", bgr, [cv2.IMWRITE_PNG_COMPRESSION, 3])
-    else:
-        ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, quality,
-                                             cv2.IMWRITE_JPEG_OPTIMIZE, 1])
-    if not ok:
-        raise RuntimeError(f"Could not encode image for {path}")
+    im = Image.fromarray(rgb)
+    data = _encode(im, fmt, quality, dpi)
+    warning = None
+    if fmt != "png" and max_kb > 0 and len(data) > max_kb * 1024:
+        lo, hi, best = 20, quality - 1, None          # binary search the highest quality that fits
+        while lo <= hi:
+            q = (lo + hi) // 2
+            d = _encode(im, fmt, q, dpi)
+            if len(d) <= max_kb * 1024:
+                best, lo = d, q + 1
+            else:
+                hi = q - 1
+        if best is None:
+            data = _encode(im, fmt, 20, dpi)
+            warning = f"could not reach {max_kb} KB (smallest is {len(data) // 1024} KB) - use a smaller size"
+        else:
+            data = best
     tmp = path.with_suffix(path.suffix + ".part")
-    buf.tofile(str(tmp))
+    tmp.write_bytes(data)
     tmp.replace(path)
+    return warning
 
 
 def thumbnail_jpeg(path: str | Path, size: int = 400) -> bytes:

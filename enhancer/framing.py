@@ -47,7 +47,7 @@ def clean_person_mask(prob: np.ndarray, thresh: float = 0.5) -> np.ndarray:
     return np.isin(labels, keep_ids)
 
 
-def compute_crop(mask: np.ndarray, framing: str, headroom: float) -> Crop:
+def compute_crop(mask: np.ndarray, framing: str, headroom: float, aspect: float | None = None) -> Crop:
     h, w = mask.shape
     if framing == "original" or mask.sum() < 0.01 * h * w:
         return Crop(0, 0, w, h)
@@ -70,7 +70,7 @@ def compute_crop(mask: np.ndarray, framing: str, headroom: float) -> Crop:
     B = y1 - inset_y if cut_b else y1 + 0.03 * bh
     T = y0 - headroom * bh
 
-    target = FRAMING_ASPECTS.get(framing)
+    target = aspect or FRAMING_ASPECTS.get(framing)
     if target:
         cw, ch = R - L, B - T
         if cw / ch > target:
@@ -93,6 +93,18 @@ def compute_crop(mask: np.ndarray, framing: str, headroom: float) -> Crop:
 
     return Crop(int(round(L)), int(round(T)), int(round(R)), int(round(B)),
                 bool(cut_l), bool(cut_r), bool(cut_b))
+
+
+def fit_aspect(img: np.ndarray, aspect: float) -> np.ndarray:
+    """Trim to width/height = aspect: sides equally, height from the bottom (keeps the head)."""
+    h, w = img.shape[:2]
+    if abs(w / h - aspect) < 0.005:
+        return img
+    if w / h > aspect:
+        nw = max(1, round(h * aspect))
+        x = (w - nw) // 2
+        return img[:, x:x + nw]
+    return img[:max(1, round(w / aspect))]
 
 
 def crop_pad(img: np.ndarray, c: Crop, fill) -> np.ndarray:

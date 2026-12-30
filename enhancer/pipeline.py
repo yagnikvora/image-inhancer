@@ -10,8 +10,11 @@ import numpy as np
 from .color import auto_color, real_skin, remove_dust, studio_finish, unsharp
 from .config import Settings, hex_to_rgb
 from .face import restore_faces
-from .framing import Crop, clean_person_mask, compute_crop, crop_pad, extend_cut_edges
+from .framing import Crop, clean_person_mask, compute_crop, crop_pad, extend_cut_edges, fit_aspect
 from .models import Models
+
+
+WORK_LONG = 1500   # the pipeline is tuned at this size
 
 
 @dataclass
@@ -78,13 +81,19 @@ def enhance(rgb: np.ndarray, s: Settings, models: Models) -> Result:
         t = tick("color", t)
 
     # 3) Crop: remove scan borders, stamps, re-frame.
-    crop = compute_crop(mask, s.framing, s.headroom) if mask is not None else Crop(0, 0, w, h)
+    aspect = s.target_aspect()
+    crop = compute_crop(mask, s.framing, s.headroom, aspect) if mask is not None else Crop(0, 0, w, h)
     img = crop_pad(rgb, crop, 255)
+    if aspect:
+        img = fit_aspect(img, aspect)
 
-    # 4) Upscale to the output size.
+    # 4) Upscale to the output size. Small outputs are processed at >= WORK_LONG px and
+    #    shrunk at the very end, so face repair and grading look the same at every size.
     ch, cw = img.shape[:2]
-    scale = s.output_long_side / max(ch, cw)
-    tw, th = max(1, round(cw * scale)), max(1, round(ch * scale))
+    out_w, out_h = s.target_size(cw, ch)
+    k = max(1.0, WORK_LONG / max(out_w, out_h))
+    tw, th = round(out_w * k), round(out_h * k)
+    scale = tw / cw
     if scale > 1.05:
         img = models.upscale4x(img)
     img = _resize(img, tw, th)
@@ -127,6 +136,9 @@ def enhance(rgb: np.ndarray, s: Settings, models: Models) -> Result:
         alpha = extend_cut_edges(alpha * keep, crop)
         img = _composite(img, alpha, hex_to_rgb(s.background_color))
         t = tick("background", t)
+
+    if (img.shape[1], img.shape[0]) != (out_w, out_h):
+        img = _resize(img, out_w, out_h)
 
     return Result(image=img, faces=faces, seconds=round(time.perf_counter() - t0, 2),
                   timings=timings, warnings=warnings)

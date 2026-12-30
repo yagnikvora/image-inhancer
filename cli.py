@@ -2,6 +2,8 @@
 
     .venv\\Scripts\\python cli.py input output
     .venv\\Scripts\\python cli.py input output --framing passport --face gfpgan --size 2000
+    .venv\\Scripts\\python cli.py input output --width 35 --height 45 --unit mm --dpi 300 --max-kb 200
+    .venv\\Scripts\\python cli.py input output --percent 200
 """
 from __future__ import annotations
 
@@ -38,13 +40,22 @@ def main() -> int:
     ap.add_argument("--no-dust", action="store_true", help="skip dust / speck removal")
     ap.add_argument("--png", action="store_true")
     ap.add_argument("--redo", action="store_true", help="re-process photos already in output")
+    ap.add_argument("--width", type=float, default=0, help="custom width (in --unit); 0 = auto")
+    ap.add_argument("--height", type=float, default=0, help="custom height (in --unit); 0 = auto")
+    ap.add_argument("--unit", choices=["px", "mm", "cm", "in"], default="px")
+    ap.add_argument("--dpi", type=int, default=300, help="for mm/cm/in, also saved in the file")
+    ap.add_argument("--percent", type=float, default=0, help="output = this %% of the cropped photo")
+    ap.add_argument("--max-kb", type=int, default=0, help="max JPG file size in KB (0 = no limit)")
     a = ap.parse_args()
 
     settings = Settings.from_dict(dict(
         output_long_side=a.size, framing=a.framing, face_model=a.face, face_fidelity=a.fidelity,
         color_correction=a.color, studio_finish=a.studio, skin_texture=a.skin, brightness=a.brightness, contrast=a.contrast,
         background_color=a.bg, remove_background=not a.keep_bg, remove_dust=not a.no_dust,
-        output_format="png" if a.png else "jpg", skip_existing=not a.redo))
+        output_format="png" if a.png else "jpg", skip_existing=not a.redo,
+        size_mode="custom" if (a.width or a.height) else "percent" if a.percent else "long",
+        size_w=a.width, size_h=a.height, size_unit=a.unit, dpi=a.dpi,
+        size_percent=a.percent or 100, max_file_kb=a.max_kb))
 
     runner = BatchRunner(Models())
     runner.start(a.input, a.output, settings)

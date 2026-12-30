@@ -182,9 +182,12 @@ def preview(image: UploadFile = File(...), settings: str = Form("{}")):
         traceback.print_exc()
         raise HTTPException(500, f"Processing failed: {e}")
     after = PREVIEW_DIR / f"{pid}_after.{s.output_format}"
-    write_rgb(after, res.image, s.output_format, s.jpeg_quality)
+    warn = write_rgb(after, res.image, s.output_format, s.jpeg_quality, s.dpi, s.max_file_kb)
+    if warn:
+        res.warnings.append(warn)
     h, w = res.image.shape[:2]
     return {"before": str(before), "after": str(after), "seconds": res.seconds,
+            "kb": round(after.stat().st_size / 1024), "dpi": s.dpi,
             "faces": res.faces, "warnings": res.warnings, "timings": res.timings,
             "size": [w, h]}
 

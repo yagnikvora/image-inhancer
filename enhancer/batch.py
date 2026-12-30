@@ -169,7 +169,10 @@ class BatchRunner:
                 try:
                     rgb = read_rgb(src)
                     res = enhance(rgb, settings, self.models)
-                    write_rgb(dst, res.image, settings.output_format, settings.jpeg_quality)
+                    w = write_rgb(dst, res.image, settings.output_format, settings.jpeg_quality,
+                                  settings.dpi, settings.max_file_kb)
+                    if w:
+                        res.warnings.append(w)
                     secs = round(time.perf_counter() - t0, 2)
                     msg = "; ".join(res.warnings)
                     self._add(Item(idx, rel, str(src), str(dst), "done", secs, res.faces, msg))
